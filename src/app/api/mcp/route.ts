@@ -1,5 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
-import { connectorOrigin, connectorTenant, METADATA_PATH, trustedOAuthClient, verifyBearer } from "@/lib/connector/access";
+import { connectorOrigin, connectorTenant, trustedOAuthClient, verifyBearer } from "@/lib/connector/access";
+import { METADATA_PATH } from "@/lib/connector/paths";
 import { registerConnector } from "@/lib/connector/tools";
 import { dataWritesEnabled } from "@/lib/supabase/write-gate";
 import { listenRefusal, methodNotAllowed } from "@/lib/mcp/stateless-route";

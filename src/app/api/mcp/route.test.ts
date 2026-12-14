@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { proxy } from "@/proxy";
+import { getBearerAuthClient } from "@/lib/supabase/service";
+import { GET as scopedMetadata } from "../../.well-known/oauth-protected-resource/api/mcp/route";
 import { GET as metadata } from "../../.well-known/oauth-protected-resource/route";
 import { DELETE, GET, POST } from "./route";
 
@@ -21,9 +25,9 @@ const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const jwk = { ...key.publicKey.export({ format: "jwk" }), kid: "test-key", alg: "ES256" };
 const now = "2026-12-14T16:00:00.000Z";
 
-function signedToken(overrides: Record<string, unknown> = {}) {
+function signedToken(overrides: Record<string, unknown> = {}, kid = jwk.kid) {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const header = encode({ kid: jwk.kid, alg: jwk.alg });
+  const header = encode({ kid, alg: jwk.alg });
   const payload = encode({
     iss: ISSUER, aud: "authenticated", role: "authenticated", sub: USER, client_id: CLIENT,
     exp: Math.floor(Date.now() / 1000) + 60, ...overrides,
@@ -36,6 +40,10 @@ type Row = Record<string, string | number | boolean | null>;
 let tables: Record<string, Row[]>;
 let requests: { table: string; method: string; filters: URLSearchParams }[];
 let changeStageAtPatch: boolean;
+let signingKeyId: string;
+let jwksFailure: number | "network" | null;
+let jwksRequests: number;
+let callbacks: string[];
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", new URL(ISSUER).origin);
@@ -48,6 +56,10 @@ beforeEach(() => {
     vi.stubEnv(key, "");
   }
   changeStageAtPatch = false;
+  signingKeyId = jwk.kid;
+  jwksFailure = null;
+  jwksRequests = 0;
+  callbacks = ["https://claude.ai/api/mcp/auth_callback"];
   requests = [];
   const lead = { name: "Sample lead", service: "Paving", city: "Sample City", status: "open", created_at: now, status_updated_at: null, is_test: false };
   tables = {
@@ -76,10 +88,15 @@ beforeEach(() => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.origin !== new URL(ISSUER).origin && url.origin !== DATA) throw new Error("Unexpected destination in offline test");
-    if (url.pathname === "/auth/v1/.well-known/jwks.json") return Response.json({ keys: [jwk] });
+    if (url.pathname === "/auth/v1/.well-known/jwks.json") {
+      jwksRequests += 1;
+      if (jwksFailure === "network") throw new TypeError("Fake network outage");
+      if (jwksFailure) return Response.json({ message: "Fake upstream outage" }, { status: jwksFailure });
+      return Response.json({ keys: [{ ...jwk, kid: signingKeyId }] });
+    }
     if (url.pathname.startsWith("/auth/v1/admin/oauth/clients/")) {
       return Response.json({ redirect_uris: [
-        "https://claude.ai/api/mcp/auth_callback",
+        ...callbacks,
         ...(url.pathname.endsWith(UNTRUSTED_CLIENT) ? ["https://untrusted.example/callback"] : []),
       ] });
     }
@@ -165,6 +182,51 @@ describe("Mate MCP endpoint", () => {
     expect(requests).toEqual([]);
   });
 
+  it("serves the same discovery document at the RFC 9728 path in a dedicated deployment", async () => {
+    vi.stubEnv("SUPABASE_DATA_URL", DATA);
+    vi.stubEnv("SUPABASE_DATA_SECRET_KEY", "fake-dedicated-key");
+    vi.stubEnv("MATE_DATA_SESSION_IDS", A);
+    const request = new NextRequest(MATE + "/.well-known/oauth-protected-resource/api/mcp");
+    expect((await proxy(request)).headers.get("x-middleware-next")).toBe("1");
+    const response = scopedMetadata(request);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(await metadata(request).json());
+  });
+
+  it.each([
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://chatgpt.com/connector/oauth/test-callback_1",
+  ])("accepts OAuth clients registered with %s", async callback => {
+    callbacks = [callback];
+    expect((await rpc("tools/list")).status).toBe(200);
+  });
+
+  it("reuses a verifier and caches a newly discovered signing key", async () => {
+    const verifier = getBearerAuthClient();
+    signingKeyId = "rotated-test-key";
+    const token = signedToken({}, signingKeyId);
+    expect((await rpc("tools/list", {}, token)).status).toBe(200);
+    expect((await rpc("tools/list", {}, token)).status).toBe(200);
+    expect(getBearerAuthClient()).toBe(verifier);
+    expect(jwksRequests).toBe(1);
+  });
+
+  it.each([503, 429, "network"] as const)("returns 503 during a JWKS failure (%s)", async failure => {
+    jwksFailure = failure;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await rpc("tools/list", {}, signedToken({}, "uncached-test-key"));
+      expect(response.status).toBe(503);
+      expect(response.headers.has("WWW-Authenticate")).toBe(false);
+      expect(jwksRequests).toBe(1);
+      expect(requests).toEqual([]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it.each([
     ["wrong issuer", { iss: "https://other-auth.example/auth/v1" }],
     ["wrong audience", { aud: "other-client" }],
@@ -248,6 +310,17 @@ describe("Mate MCP endpoint", () => {
     const unknown = await tool("send_message", { leadId: LEAD, body: "Sample outbound text" });
     expect(unknown.isError ?? !!unknown.code).toBe(true);
     expect(patches()).toEqual([]);
+  });
+
+  it("omits scored leads with a stage outside the pipeline", async () => {
+    const legacyId = "22222222-0000-4000-8000-000000000004";
+    tables.client_leads.push({ ...tables.client_leads[0], id: legacyId, status: "won" });
+    tables.client_lead_scores.push({ session_id: A, lead_id: legacyId, score: 100 });
+
+    const result = await tool("hot_leads");
+    expect(result.structuredContent.leads.map((lead: { leadId: string }) => lead.leadId)).toEqual([LEAD]);
+    expect(requests.find(request => request.table === "client_leads")?.filters.get("status"))
+      .toBe("in.(open,booked,quoted)");
   });
 
   it("requires a bound confirmation before updating once", async () => {

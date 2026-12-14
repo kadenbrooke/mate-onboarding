@@ -1,10 +1,10 @@
+import { AuthUnknownError, isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { DEMO_SESSION_ID } from "@/lib/portal/demo";
 import { normalizeSessionId, readTenancy, routeSession } from "@/lib/supabase/tenancy";
-import { createBearerAuthClient, createControlServiceClient, createServiceClient } from "@/lib/supabase/service";
+import { createControlServiceClient, createServiceClient, getBearerAuthClient } from "@/lib/supabase/service";
 import { publicUrl } from "@/lib/public-url";
 
-export const MCP_PATH = "/api/mcp";
-export const METADATA_PATH = "/.well-known/oauth-protected-resource";
+import { MCP_PATH } from "./paths";
 
 export function connectorOrigin(request: Request) {
   // Production needs a configured canonical URL, including on Vercel.
@@ -46,16 +46,18 @@ export async function connectorTenant(userId: string): Promise<ConnectorTenant |
 }
 
 /** Match only callback endpoints operated by the two supported hosts. */
-export function isConnectorCallback(raw: string, allowResponseQuery = false): boolean {
+export function connectorCallbackProvider(raw: string, allowResponseQuery = false): "Claude" | "ChatGPT" | null {
   let url: URL;
-  try { url = new URL(raw); } catch { return false; }
-  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return false;
-  if (!allowResponseQuery && url.search) return false;
-  if (url.hostname === "claude.ai") return url.pathname === "/api/mcp/auth_callback";
-  return url.hostname === "chatgpt.com" && (
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return null;
+  if (!allowResponseQuery && url.search) return null;
+  if ((url.hostname === "claude.ai" || url.hostname === "claude.com") &&
+      url.pathname === "/api/mcp/auth_callback") return "Claude";
+  if (url.hostname === "chatgpt.com" && (
     url.pathname === "/connector_platform_oauth_redirect" ||
     /^\/connector\/oauth\/[a-zA-Z0-9_-]+$/.test(url.pathname)
-  );
+  )) return "ChatGPT";
+  return null;
 }
 
 export async function trustedOAuthClient(clientId: string): Promise<boolean> {
@@ -63,7 +65,7 @@ export async function trustedOAuthClient(clientId: string): Promise<boolean> {
   const { data, error } = await createControlServiceClient().auth.admin.oauth.getClient(clientId);
   if (error && error.status !== 404) throw new Error("Connector OAuth registration unavailable");
   const callbacks = data?.redirect_uris;
-  return !!callbacks?.length && callbacks.every(url => isConnectorCallback(url));
+  return !!callbacks?.length && callbacks.every(url => connectorCallbackProvider(url) !== null);
 }
 
 export async function verifyBearer(request: Request): Promise<{ userId: string; clientId: string } | null> {
@@ -73,9 +75,16 @@ export async function verifyBearer(request: Request): Promise<{ userId: string; 
   if (!token || token.length > 8192) return null;
 
   // getClaims verifies the signature and expiry via JWKS or Supabase Auth.
-  const verified = await createBearerAuthClient().getClaims(token).catch(() => null);
-  const claims = verified?.data?.claims;
-  if (verified?.error || !claims || claims.iss !== authIssuer() || claims.role !== "authenticated" ||
+  const verifier = getBearerAuthClient();
+  const { data } = await verifier.getClaims(token).catch((error: unknown) => {
+    // Supabase reports fetch failures through AuthRetryableFetchError. Let the
+    // route send 503 for Auth outages so hosts keep the user's connection.
+    if (isAuthRetryableFetchError(error) || error instanceof AuthUnknownError ||
+        (isAuthError(error) && (error.status === 429 || (error.status ?? 0) >= 500))) throw error;
+    return { data: null };
+  });
+  const claims = data?.claims;
+  if (!claims || claims.iss !== authIssuer() || claims.role !== "authenticated" ||
       ![claims.aud].flat().includes("authenticated") || claims.is_anonymous === true ||
       !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000 ||
       typeof claims.sub !== "string" || !normalizeSessionId(claims.sub) ||

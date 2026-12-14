@@ -6,6 +6,7 @@ import { ToolInputError } from "@/lib/connector-kit/server";
 const LEAD_COLUMNS = "id, name, service, city, status, created_at";
 const PIPELINE_LIMIT = 5;
 const HOT_LIMIT = 10;
+const HOT_STAGES = PIPELINE_STATUSES.filter(stage => stage !== "serviced");
 const SCORE_PAGE = 100;
 const MAX_SCORE_PAGES = 20;
 export const DISPLAY_ZONE = "America/Denver";
@@ -74,7 +75,7 @@ export async function hotLeads(sessionId: string) {
     if (error || !scores) throw new ToolInputError("Live lead scores are temporarily unavailable.");
     if (!scores.length) return { leads, partial: false };
     const { data: eligible, error: leadError } = await db.from("client_leads").select(LEAD_COLUMNS)
-      .eq("session_id", sessionId).eq("is_test", false).neq("status", "serviced")
+      .eq("session_id", sessionId).eq("is_test", false).in("status", HOT_STAGES)
       .in("id", scores.map(row => row.lead_id)).returns<LeadRow[]>();
     if (leadError || !eligible) throw new ToolInputError("Hot leads are temporarily unavailable.");
     const byId = new Map(eligible.map(row => [row.id, row]));

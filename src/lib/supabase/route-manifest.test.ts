@@ -32,6 +32,7 @@ const MANIFEST: Record<string, string> = {
   // MCP discovery is public. Consent writes OAuth grants in the control
   // project only. The MCP data write has its own action-level test.
   '.well-known/oauth-protected-resource/route.ts': 'authIssuer',
+  '.well-known/oauth-protected-resource/api/mcp/route.ts': 'protectedResourceMetadata',
   'oauth/consent/page.tsx': 'connectorTenant',
   'api/mcp/route.ts': 'connectorTenant',
   // dashboard APIs
@@ -159,6 +160,7 @@ describe('dedicated deployment route manifest', () => {
     'api/dash/[sessionId]/events/route.ts',
     'api/manifest/route.ts',
     '.well-known/oauth-protected-resource/route.ts',
+    '.well-known/oauth-protected-resource/api/mcp/route.ts',
     'oauth/consent/page.tsx',
     'referral/[code]/page.tsx',
   ]);

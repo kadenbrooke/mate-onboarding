@@ -55,7 +55,8 @@ requires a preview and explicit approval. The stage action updates only `client_
 6. **Verify discovery and sign-in before inviting both users.** An unauthenticated POST to
    `https://mate.auto-mate.business/api/mcp` should return 401 and a `WWW-Authenticate` header
    with `resource_metadata`. Fetch the advertised `/.well-known/oauth-protected-resource` and check that
-   its resource ends in `/api/mcp` and its authorization server in `/auth/v1`.
+   its resource ends in `/api/mcp` and its authorization server in `/auth/v1`. The same
+   document is available at `/.well-known/oauth-protected-resource/api/mcp`.
    From the control project's `/.well-known/oauth-authorization-server/auth/v1`, verify the
    issuer, registration endpoint and S256. Test both hosts with a designated safe test account
    and fixture lead before connecting actual client accounts. In each host, check consent,
@@ -71,7 +72,8 @@ requires a preview and explicit approval. The stage action updates only `client_
 2. Name it **Mate Leads** and give it the full `https://mate.auto-mate.business/api/mcp` URL.
    Select **OAuth → Automatic registration (DCR)**. After adding it, select **Connect**.
    Sign in with that person's Mate login and choose **Allow**. Supabase handles the registered
-   `https://claude.ai/api/mcp/auth_callback` redirect.
+   callback. Mate accepts `https://claude.ai/api/mcp/auth_callback` and
+   `https://claude.com/api/mcp/auth_callback`.
 3. On iOS or Android, open a chat under the same Claude account, use **+ → Connectors** to enable
    Mate Leads, and ask “Show my hot leads.” Tap **View conversation** to inspect a lead.
    Availability of in-chat surfaces can vary by app version. The same tools return plain text

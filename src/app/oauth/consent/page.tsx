@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { connectorTenant, isConnectorCallback, trustedOAuthClient } from "@/lib/connector/access";
+import { connectorTenant, connectorCallbackProvider, trustedOAuthClient } from "@/lib/connector/access";
 import { authorizationId, consentPath } from "@/lib/connector/consent-path";
 
 const login = (id: string) => `/login?next=${encodeURIComponent(consentPath(id))}`;
@@ -16,12 +16,13 @@ async function consentRequest(id: string) {
   const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(id);
   if (error || !data) return null;
   if ("redirect_url" in data) {
-    if (isConnectorCallback(data.redirect_url, true)) redirect(data.redirect_url);
+    if (connectorCallbackProvider(data.redirect_url, true)) redirect(data.redirect_url);
     return null;
   }
-  if (data.user.id !== user.id || !isConnectorCallback(data.redirect_uri) ||
+  const provider = connectorCallbackProvider(data.redirect_uri);
+  if (data.user.id !== user.id || !provider ||
       !await trustedOAuthClient(data.client.id).catch(() => false)) return null;
-  return { supabase, details: data, email: user.email };
+  return { supabase, details: data, provider, email: user.email };
 }
 
 function ConsentUnavailable({ id }: { id: string | null }) {
@@ -42,7 +43,7 @@ export default async function ConsentPage({ searchParams }: {
   if (!id || params.failed) return <ConsentUnavailable id={id} />;
   const request = await consentRequest(id);
   if (!request) return <ConsentUnavailable id={id} />;
-  const { details, email } = request;
+  const { details, provider, email } = request;
 
   async function decide(formData: FormData) {
     "use server";
@@ -54,7 +55,7 @@ export default async function ConsentPage({ searchParams }: {
     const result = decision === "approve"
       ? await oauth.approveAuthorization(id, { skipBrowserRedirect: true })
       : await oauth.denyAuthorization(id, { skipBrowserRedirect: true });
-    if (!result.data || !isConnectorCallback(result.data.redirect_url, true)) {
+    if (!result.data || !connectorCallbackProvider(result.data.redirect_url, true)) {
       redirect(`${consentPath(id)}&failed=1`);
     }
     redirect(result.data.redirect_url);
@@ -63,7 +64,7 @@ export default async function ConsentPage({ searchParams }: {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6">
       <h1 className="text-2xl font-semibold">Connect Mate Leads</h1>
-      <p>{new URL(details.redirect_uri).hostname === "claude.ai" ? "Claude" : "ChatGPT"} is requesting access to your Mate leads.</p>
+      <p>{provider} is requesting access to your Mate leads.</p>
       <p className="break-words text-sm">Signed in as {email ?? "your Mate account"}. <Link href={login(id)} className="underline">Switch account</Link></p>
       <p>This connection can read leads, conversations, appointments and activity, and move a lead to a different stage after confirmation.</p>
       {details.scope && <p className="break-words text-sm">Sign-in permissions requested: {details.scope}</p>}
