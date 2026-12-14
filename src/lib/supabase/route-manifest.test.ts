@@ -29,6 +29,12 @@ const MANIFEST: Record<string, string> = {
   'postlogin/page.tsx': 'readTenancy',
   'auth/callback/route.ts': 'exchangeCodeForSession',
   'auth/signout/route.ts': 'signOut',
+  // MCP discovery is public. Consent writes OAuth grants in the control
+  // project only. The MCP data write has its own action-level test.
+  '.well-known/oauth-protected-resource/route.ts': 'authIssuer',
+  '.well-known/oauth-protected-resource/api/mcp/route.ts': 'protectedResourceMetadata',
+  'oauth/consent/page.tsx': 'connectorTenant',
+  'api/mcp/route.ts': 'connectorTenant',
   // dashboard APIs
   'api/dash/[sessionId]/events/route.ts': 'checkDashAccess',
   'api/dash/[sessionId]/leads/manual/route.ts': 'checkDashApiAccess',
@@ -153,6 +159,9 @@ describe('dedicated deployment route manifest', () => {
     'auth/signout/route.ts',
     'api/dash/[sessionId]/events/route.ts',
     'api/manifest/route.ts',
+    '.well-known/oauth-protected-resource/route.ts',
+    '.well-known/oauth-protected-resource/api/mcp/route.ts',
+    'oauth/consent/page.tsx',
     'referral/[code]/page.tsx',
   ]);
   const WRITE_OP = /\.(insert|update|upsert|delete|rpc|upload|remove)\(/;
@@ -173,7 +182,12 @@ describe('dedicated deployment route manifest', () => {
     for (const file of gated) {
       const text = fs.readFileSync(path.join(APP, file), 'utf8');
       expect(text, `${file} calls the gate`).toMatch(/\b(refuseIfWritesDisabled|dataWritesEnabled)\(/);
-      expect(gateTest, `${file} is in writeGate.test.ts`).toContain(`route: '${file}'`);
+      if (file === 'api/mcp/route.ts') {
+        const mcpTest = fs.readFileSync(path.join(APP, 'api/mcp/route.test.ts'), 'utf8');
+        expect(mcpTest).toContain("refuses confirmed stage moves while dedicated writes are disabled");
+      } else {
+        expect(gateTest, `${file} is in writeGate.test.ts`).toContain(`route: '${file}'`);
+      }
     }
     for (const file of READ_ONLY) expect(MANIFEST[file], `${file} is in the manifest`).toBeDefined();
   });

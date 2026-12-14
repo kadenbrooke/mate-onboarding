@@ -22,6 +22,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { resolveSessionId } from '@/lib/portal/demo';
 import { readTenancy, routeSession, type Tenancy } from './tenancy';
 import { publicRedirect } from '@/lib/public-url';
+import { MCP_METADATA_PATH, MCP_PATH, METADATA_PATH } from '@/lib/connector/paths';
 
 
 const DEDICATED_EXACT = new Set([
@@ -29,6 +30,10 @@ const DEDICATED_EXACT = new Set([
   '/postlogin',
   '/auth/callback',
   '/auth/signout',
+  '/oauth/consent',
+  MCP_PATH,
+  METADATA_PATH,
+  MCP_METADATA_PATH,
   '/api/ads/refresh',
   '/api/calendar/sync',
   '/api/leads/ingest',

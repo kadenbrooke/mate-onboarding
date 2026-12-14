@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { GoogleLogo } from "@phosphor-icons/react";
 import { PasswordInput } from "@/components/PasswordInput";
 import { createClient } from "@/lib/supabase/client";
+import { consentReturnTo } from "@/lib/connector/consent-path";
 import { safeNextPath } from "@/lib/portal/safe-next";
 
 // Human-readable reasons for the ?error= codes the routing code redirects with.
@@ -53,9 +54,12 @@ export default function LoginPage() {
     setError(null);
     setBusy(true);
     const supabase = createClient();
+    const callback = new URL("/auth/callback", window.location.origin);
+    const next = consentReturnTo(new URLSearchParams(window.location.search).get("next"));
+    if (next) callback.searchParams.set("next", next);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: { redirectTo: callback.href },
     });
     if (error) {
       setError("Google sign-in did not complete. Try again.");

@@ -1,7 +1,8 @@
 // Google OAuth callback. Runs as a route handler so the Supabase SSR client can
 // WRITE the session cookies (a Server Component cannot). Exchanges the OAuth
-// code for a session, then always hands off to /postlogin, which routes by role
+// code for a session, then hands off to connector consent or /postlogin, which routes by role
 // (member -> dash, internal -> app shell, waitlisted -> demo, new -> /claim).
+import { consentReturnTo } from "@/lib/connector/consent-path";
 import { publicRedirect } from "@/lib/public-url";
 import { createClient } from "@/lib/supabase/server";
 
@@ -25,5 +26,5 @@ export async function GET(req: Request) {
   } = await supabase.auth.getUser();
   if (!user) return publicRedirect("/login?error=retry", req);
 
-  return publicRedirect("/postlogin", req);
+  return publicRedirect(consentReturnTo(url.searchParams.get("next")) ?? "/postlogin", req);
 }

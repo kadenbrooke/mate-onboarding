@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readTenancy } from "./tenancy";
 import { dataWritesEnabled, readOnlyDataClient } from "./write-gate";
 
@@ -53,4 +53,15 @@ export function createControlServiceClient() {
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+let bearerAuthClient: SupabaseClient["auth"] | undefined;
+
+/** Reuse the control project's verifier. Each call still supplies its own JWT. */
+export function getBearerAuthClient() {
+  return bearerAuthClient ??= createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, throwOnError: true } },
+  ).auth;
 }

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { tenantRoute } from "@/lib/supabase/tenant-proxy";
+import { MCP_METADATA_PATH, MCP_PATH, METADATA_PATH } from "@/lib/connector/paths";
 
 const PUBLIC_FILE = /\.(?:js|css|svg|png|jpg|jpeg|gif|webp|woff2?|ico)$/;
 
@@ -17,6 +18,10 @@ export async function proxy(request: NextRequest) {
   // Dedicated data-project deployments and moved sessions (lib/supabase/tenancy).
   const routed = tenantRoute(request);
   if (routed) return routed;
+  // MCP authenticates its own bearer tokens. Discovery is public.
+  if (path === MCP_PATH || path === METADATA_PATH || path === MCP_METADATA_PATH) {
+    return NextResponse.next();
+  }
   return await updateSession(request);
 }
 
