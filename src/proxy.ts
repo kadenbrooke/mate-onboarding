@@ -17,6 +17,10 @@ export async function proxy(request: NextRequest) {
   // Dedicated data-project deployments and moved sessions (lib/supabase/tenancy).
   const routed = tenantRoute(request);
   if (routed) return routed;
+  // MCP authenticates its own bearer tokens. Discovery is public.
+  if (path === "/api/mcp" || path === "/.well-known/oauth-protected-resource") {
+    return NextResponse.next();
+  }
   return await updateSession(request);
 }
 

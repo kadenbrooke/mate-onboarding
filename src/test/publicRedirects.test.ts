@@ -116,6 +116,18 @@ describe('request-derived redirects answer only on NEXT_PUBLIC_MATE_URL', () => 
     expect(response.headers.get('location')).toBe(expected);
   });
 
+  it('Google sign-in preserves the connector consent request on the pinned origin', async () => {
+    const next = '/oauth/consent?authorization_id=11111111-1111-4111-8111-111111111111';
+    const response = await authCallback(req(`/auth/callback?code=c&next=${encodeURIComponent(next)}`));
+    expect(response.headers.get('location')).toBe(PINNED + next);
+  });
+
+  it('Google sign-in refuses an external consent return path', async () => {
+    const next = 'https://other.example/oauth/consent?authorization_id=11111111-1111-4111-8111-111111111111';
+    const response = await authCallback(req(`/auth/callback?code=c&next=${encodeURIComponent(next)}`));
+    expect(response.headers.get('location')).toBe(`${PINNED}/postlogin`);
+  });
+
   it('auth callback, failed code exchange', async () => {
     h.exchangeError = new Error('bad code');
     expect((await authCallback(req('/auth/callback?code=c'))).headers.get('location')).toBe(`${PINNED}/login?error=oauth`);

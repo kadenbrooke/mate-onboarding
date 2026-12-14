@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async headers() {
+    return [{
+      source: "/oauth/consent",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        { key: "Referrer-Policy", value: "no-referrer" },
+      ],
+    }];
+  },
   async redirects() {
     return [
       // The Leads tab became the Pipeline tab (2026-08-11). Old links live in

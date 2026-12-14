@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { createServiceClient } from '@/lib/supabase/service';
+import { changeLeadStatus } from '@/lib/leads/change-status';
 import { refuseIfWritesDisabled } from '@/lib/supabase/write-gate';
-import { PIPELINE_STATUSES } from '@/lib/metrics/leads';
+import { PIPELINE_STATUSES, type LeadStatus } from '@/lib/metrics/leads';
 import { checkLeadApiAccess } from '@/lib/portal/lead-gate';
 
 // The caller must hold access to the lead's tenant (membership / internal);
@@ -21,9 +21,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const gate = await checkLeadApiAccess(id, body.session_id);
   if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status });
 
-  const { error } = await createServiceClient().from('client_leads')
-    .update({ status: body.status })
-    .eq('id', id).eq('session_id', gate.lead.session_id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const result = await changeLeadStatus(gate.lead, body.status as LeadStatus);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ ok: true });
 }
