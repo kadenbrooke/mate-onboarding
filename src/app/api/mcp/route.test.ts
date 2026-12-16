@@ -46,6 +46,7 @@ let jwksRequests: number;
 let callbacks: string[];
 
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", new URL(ISSUER).origin);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fake-publishable");
   vi.stubEnv("SUPABASE_SECRET_KEY", "fake-service-role");
@@ -143,6 +144,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -175,6 +177,8 @@ describe("Mate MCP endpoint", () => {
   it("challenges unauthenticated requests and advertises the pinned project issuer", async () => {
     const response = await rpc("tools/list", {}, null);
     expect(response.status).toBe(401);
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"branch":"missing_bearer"'));
     expect(response.headers.get("WWW-Authenticate")).toBe(`Bearer resource_metadata="${MATE}/.well-known/oauth-protected-resource"`);
     expect(await metadata(new Request("https://fake-host.example/")).json()).toMatchObject({
       resource: MATE + "/api/mcp", authorization_servers: [ISSUER],
@@ -227,14 +231,26 @@ describe("Mate MCP endpoint", () => {
     }
   });
 
+  it("accepts a signed OAuth access token with an authenticated audience array", async () => {
+    expect((await rpc("tools/list", {}, signedToken({ aud: ["authenticated"], aal: "aal1" }))).status).toBe(200);
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["wrong issuer", { iss: "https://other-auth.example/auth/v1" }],
-    ["wrong audience", { aud: "other-client" }],
-    ["expired", { exp: 0 }],
-    ["web session", { client_id: null }],
-    ["untrusted OAuth registration", { client_id: UNTRUSTED_CLIENT }],
-  ])("rejects an access token with %s", async (_, claims) => {
-    expect((await rpc("tools/list", {}, signedToken(claims))).status).toBe(401);
+    ["issuer_mismatch", { iss: "https://other-auth.example/auth/v1" }],
+    ["audience_mismatch", { aud: "other-client" }],
+    ["expired", { exp: 1 }],
+    ["missing_client_id", { client_id: undefined }],
+    ["untrusted_client", { client_id: UNTRUSTED_CLIENT }],
+  ])("logs %s for a rejected access token", async (branch, claims) => {
+    const token = signedToken(claims);
+    expect((await rpc("tools/list", {}, token)).status).toBe(401);
+    expect(console.log).toHaveBeenCalledTimes(1);
+    const [line] = vi.mocked(console.log).mock.calls[0];
+    expect(JSON.parse(line)).toMatchObject({ event: "mate_connector_refusal", stage: "verify_bearer", branch });
+    for (const value of [token, USER, CLIENT, UNTRUSTED_CLIENT, ...Object.values(claims)]) {
+      if (typeof value === "string") expect(line).not.toContain(value);
+    }
     expect(requests.every(request => ["portal_members", "onboarding_sessions"].includes(request.table))).toBe(true);
   });
 
