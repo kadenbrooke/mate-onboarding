@@ -78,12 +78,13 @@ Deploy from clean `main` after the merge. The 5/5 crew, the hidden Needs Attenti
 - **Full restore from the step 2 snapshot (a production write, founder go):**
 
 ```sh
+jq -r '.cron.command' "$S"   # read it: once restored it runs daily as postgres
 q "$M/supabase/migrations/rollback-0027_demo_dash_refresh.sql"   # must run first; restore refuses otherwise
 R=$(mktemp -d)/restore.sql
 node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8").trim();if(s.includes("$snap$"))throw new Error("marker in snapshot");fs.writeFileSync(process.argv[3],fs.readFileSync(process.argv[2],"utf8").replace("__SNAPSHOT_JSON__",()=>s))' "$S" "$M/supabase/ops/0027-demo-restore.sql" "$R"
 q "$R"
 ```
 
-  The restore puts back every row 0027 deleted, the session fields, and the old daily job, all in one transaction. It deliberately does not restore `ad_metrics`, because the old row is a real client's campaign. If you restore the old job, the old bug comes back too: the daily date roll pushes jobs into the future.
+  Before any write, the restore checks the whole snapshot. It accepts only the expected keys and the 13 tables; every row key must be a live column, every row must be in the demo session, and every lead child must point at a lead in the snapshot. Any mismatch stops it with nothing written. It then puts back every row 0027 deleted, the session fields, and the old daily job, all in one transaction. It deliberately does not restore `ad_metrics`, because the old row is a real client's campaign. If you restore the old job, the old bug comes back too: the daily date roll pushes jobs into the future.
 
 Neither the snapshot nor the restore SQL has been run anywhere yet. Running the restore against a copy first is part of the local verification still waiting on the founder.

@@ -108,6 +108,19 @@ declare
   v_child text;
   v_bad bigint;
   v_fk text;
+  -- Lead phones: the fictional 555-01xx range in 801 and 385. 0100 is the
+  -- demo operator line, 0142 is Jordan's, 385-555-0190..0199 are left for the
+  -- missed calls that never became leads. One list, used by the pre-write
+  -- is_test check AND by the phone assignment below.
+  v_pool text[] := array(
+    select p from (
+      select 1 as grp, x, '+1801555' || lpad(x::text, 4, '0') as p from generate_series(101, 199) x where x <> 142
+      union all
+      select 2, x, '+1385555' || lpad(x::text, 4, '0') from generate_series(101, 189) x
+    ) z order by grp, x);
+  c_jordan_phone constant text := '+18015550142';
+  v_attgen "char";
+  v_expr text;
 begin
   -- Never wipe anything that is not the public demo.
   perform 1 from public.onboarding_sessions where id = c_demo and is_demo for update;
@@ -167,6 +180,31 @@ begin
       raise exception 'refresh_demo_dash: % % row(s) cross the demo session boundary, refusing', v_bad, v_child;
     end if;
   end loop;
+
+  -- (c) Every demo lead must reach the dashboard, which reads client_leads
+  --     with is_test = false. On the live project is_test is GENERATED from
+  --     the phone (amos migration 032, the founder and reseller tester
+  --     phones). Evaluate the column's own expression (or its default, on a
+  --     database where it is a plain column) against every phone this
+  --     function can give a lead, before writing anything. NULL counts as
+  --     hidden. An expression that reads any column but phone fails here too,
+  --     which is also a refusal.
+  select a.attgenerated, pg_get_expr(d.adbin, d.adrelid)
+    into v_attgen, v_expr
+    from pg_attribute a
+    left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+   where a.attrelid = 'public.client_leads'::regclass and a.attname = 'is_test' and not a.attisdropped;
+  if not found then
+    raise exception 'refresh_demo_dash: client_leads.is_test is missing (the dashboard filters on it), refusing';
+  end if;
+  if v_expr is null then
+    raise exception 'refresh_demo_dash: client_leads.is_test has no default or generation expression (would be NULL, hidden), refusing';
+  end if;
+  execute format('select count(*) from unnest($1::text[]) as u(phone) where (%s) is distinct from false', v_expr)
+    into v_bad using v_pool || c_jordan_phone;
+  if v_bad > 0 then
+    raise exception 'refresh_demo_dash: % demo phone(s) evaluate is_test <> false under %, refusing', v_bad, v_expr;
+  end if;
 
   -- Gate signals for the zones (a business that has connected everything) and
   -- the business name. mate_name and brand are left alone.
@@ -365,27 +403,24 @@ begin
   values (v_today - v_thu + 8, 0, 'jordan-ellis', 'General pest', 'call', 'serviced', c_jordan,
           'Jordan Ellis', 'Lehi', 34900, 47,
           ((v_thu - 8) + time '16:47') at time zone c_tz,
-          '+18015550142',
+          c_jordan_phone,
           ((v_thu - 1) + time '18:32:30') at time zone c_tz,
           (v_thu + time '10:30') at time zone c_tz,
           'agent', true);
 
-  -- Phones: the fictional 555-01xx range in 801 and 385. 0100 is the demo
-  -- operator line, 0142 is Jordan's, 385-555-0191..0194 are the four missed
-  -- calls below that never became leads.
+  -- Phones from v_pool (declared above, checked against is_test in (c)).
   with numbered as (
     select id, row_number() over (order by d, k, seed) as i from demo_lead where phone is null
   ),
   pool as (
-    select p, row_number() over (order by grp, x) as i
-    from (
-      select 1 as grp, x, '+1801555' || lpad(x::text, 4, '0') as p from generate_series(101, 199) x where x <> 142
-      union all
-      select 2, x, '+1385555' || lpad(x::text, 4, '0') from generate_series(101, 189) x
-    ) z
+    select u.p, u.i from unnest(v_pool) with ordinality as u(p, i)
   )
   update demo_lead l set phone = pool.p from numbered, pool
    where numbered.id = l.id and pool.i = numbered.i;
+  -- Every lead got a pool phone (the pool is larger than the lead count).
+  if exists (select 1 from demo_lead where phone is null) then
+    raise exception 'refresh_demo_dash: phone pool too small for the demo leads, refusing';
+  end if;
 
   -- Jobs completed this month never reads 0, even on the 1st: if fewer than
   -- two serviced jobs landed in the current UTC month, pull the two latest
@@ -440,12 +475,10 @@ begin
     lost_reason
   from demo_lead;
 
-  -- Every demo lead must be visible: the dashboard reads client_leads with
-  -- is_test = false, and is_test is GENERATED from the phone (amos migration
-  -- 032: the founder and reseller tester phones). The 555-01xx numbers are
-  -- not on that list; if the list ever grows to cover one, refuse rather than
-  -- publish a demo with leads silently missing.
-  select count(*) into v_bad from public.client_leads where session_id = c_demo and is_test;
+  -- Recheck of (c) on the stored rows (NULL-safe): every demo lead must be
+  -- is_test = false or the dashboard hides it.
+  select count(*) into v_bad from public.client_leads
+   where session_id = c_demo and is_test is distinct from false;
   if v_bad > 0 then
     raise exception 'refresh_demo_dash: % demo lead(s) evaluate is_test = true and would be hidden, refusing', v_bad;
   end if;
@@ -538,7 +571,7 @@ begin
      and demo_dash_rand('review:' || seed) < 0.75
      and status_at + make_interval(hours => (22 + floor(demo_dash_rand('rv:' || seed) * 30))::int) < p_now
   union all
-  select '+18015550142', 5, 'Jordan Ellis', (v_thu + time '19:10') at time zone c_tz;
+  select c_jordan_phone, 5, 'Jordan Ellis', (v_thu + time '19:10') at time zone c_tz;
 
   insert into public.client_reviews (session_id, rating, author, created_at)
   select c_demo, rating, author, created_at from demo_review;
