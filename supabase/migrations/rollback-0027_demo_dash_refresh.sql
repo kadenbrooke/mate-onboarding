@@ -1,17 +1,14 @@
 -- rollback-0027_demo_dash_refresh.sql
 --
--- Undoes 0027: stops the hourly demo rebuild and drops its two functions.
---
--- What it cannot undo: 0027 replaced the demo session's rows (b7573135 only)
--- with the Bramblecrest dataset. Those rows stay until something rewrites
--- them; the old July seed is not restored (it was the broken data, with the
--- future-dated jobs and a real client's ad campaign).
---
--- The old daily job, demo-dash-date-roll, is NOT re-created here because its
--- SQL was never committed. To be able to restore it, capture it read-only
--- BEFORE applying 0027:
---   select jobname, schedule, command from cron.job where jobname = 'demo-dash-date-roll';
--- and re-schedule it from that output if ever needed.
+-- STOP-ONLY ROLLBACK. It stops the hourly demo rebuild (unschedules
+-- demo-dash-refresh) and drops its two functions. That is all it does:
+--   * it restores NO rows: the demo session's (b7573135) data stays as the
+--     last refresh left it;
+--   * it does NOT re-create the old daily job, demo-dash-date-roll, whose SQL
+--     was never committed anywhere.
+-- A full restore needs the read-only snapshot taken BEFORE 0027 is applied
+-- (demo-session rows + the old cron job's SQL), then
+-- supabase/ops/0027-demo-restore.sql. Steps: 0027_demo_dash_refresh.RUNBOOK.md.
 
 do $$
 begin

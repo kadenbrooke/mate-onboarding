@@ -46,8 +46,13 @@
 -- Safety:
 --   * Refuses to run unless b7573135 exists AND is_demo = true, so a wrong id
 --     can never wipe a real client.
---   * Touches only rows whose session_id is the demo session. No other tenant,
---     no CRM table (contacts / client_capabilities live in our CRM; the demo's
+--   * Touches only rows whose session_id is the demo session. Before any
+--     write it refuses (RAISE, nothing written) if a foreign key it does not
+--     know points into a table it clears, or if any lead child row
+--     (lead_messages, lead_postcall, client_lead_payments) crosses the demo
+--     session boundary in either direction. Lead children are then deleted
+--     explicitly, scoped by demo lead AND demo session, before their parents,
+--     so no ON DELETE CASCADE fires. No other tenant, no CRM table (contacts / client_capabilities live in our CRM; the demo's
 --     5/5 crew is supplied by the app, see src/lib/portal/demo.ts).
 --   * Not SECURITY DEFINER. Execute is revoked from public, anon,
 --     authenticated and service_role: only the owner (postgres, which pg_cron
@@ -56,10 +61,11 @@
 --   * Month boundaries are UTC, matching the Node server (TZ unset, UTC) that
 --     computes the Month Overview.
 --
--- Rollback: rollback-0027_demo_dash_refresh.sql (unschedules the hourly job,
--- drops both functions). It cannot bring back the old rows; capture
--- cron.job.command for demo-dash-date-roll BEFORE applying if the old job may
--- ever be wanted again (query in the rollback file header).
+-- Rollback: rollback-0027_demo_dash_refresh.sql is STOP-ONLY: it unschedules
+-- the hourly job and drops both functions. It restores no rows and does not
+-- re-create demo-dash-date-roll. Restoring needs the read-only snapshot taken
+-- before apply (demo-session rows + the old cron job's SQL); see
+-- supabase/migrations/0027_demo_dash_refresh.RUNBOOK.md.
 
 -- ---------------------------------------------------------------------------
 -- 1. Deterministic pseudo-random in [0, 1) from a text seed
@@ -99,6 +105,9 @@ declare
   v_qb_end   timestamptz;
   v_other_cents bigint;
   v_summary jsonb;
+  v_child text;
+  v_bad bigint;
+  v_fk text;
 begin
   -- Never wipe anything that is not the public demo.
   perform 1 from public.onboarding_sessions where id = c_demo and is_demo for update;
@@ -112,6 +121,53 @@ begin
                            else (2 - extract(isodow from v_today)::int + 7) % 7 end);
   v_since_month := p_now - v_month_start;
 
+  -- -------------------------------------------------------------------------
+  -- Blast-radius guard. Runs before ANY write; a RAISE here rolls back the
+  -- whole call, so nothing is written or deleted.
+  -- -------------------------------------------------------------------------
+  -- (a) The only foreign keys into the tables this function deletes from must
+  --     be the three known lead children. Any other FK (a table added later,
+  --     in any schema) could be cascaded into or block the delete, so refuse
+  --     until this function is taught about it.
+  select string_agg(format('%s -> %s (%s)', c.conrelid::regclass, c.confrelid::regclass, c.conname), ', ')
+    into v_fk
+    from pg_constraint c
+   where c.contype = 'f'
+     and c.confrelid in (
+       select r from unnest(array[
+         to_regclass('public.client_leads'), to_regclass('public.lead_messages'),
+         to_regclass('public.lead_postcall'), to_regclass('public.client_lead_payments'),
+         to_regclass('public.client_events'), to_regclass('public.client_appointments'),
+         to_regclass('public.client_reactivation'), to_regclass('public.client_reactivation_wins'),
+         to_regclass('public.client_reputation'), to_regclass('public.client_reviews'),
+         to_regclass('public.client_incidents'), to_regclass('public.ad_metrics'),
+         to_regclass('public.qb_metrics')]) r
+       where r is not null)
+     and not (c.confrelid = to_regclass('public.client_leads')
+              and c.conrelid in (to_regclass('public.lead_messages'),
+                                 to_regclass('public.lead_postcall'),
+                                 to_regclass('public.client_lead_payments')));
+  if v_fk is not null then
+    raise exception 'refresh_demo_dash: unexpected foreign key(s) into the tables it clears: %, refusing', v_fk;
+  end if;
+
+  -- (b) Each lead child carries its own session_id, and nothing in the schema
+  --     ties it to the lead's (client_lead_payments has no session FK at
+  --     all). Refuse if a child of a demo lead belongs to another session (a
+  --     cascade would delete another tenant's row), or a demo-session child
+  --     hangs off another tenant's lead (the data is crossed; a human looks).
+  foreach v_child in array array['lead_messages', 'lead_postcall', 'client_lead_payments'] loop
+    continue when to_regclass('public.' || v_child) is null;
+    execute format(
+      'select count(*) from public.%I c join public.client_leads l on l.id = c.lead_id
+        where (l.session_id = $1 and c.session_id is distinct from $1)
+           or (c.session_id = $1 and l.session_id is distinct from $1)', v_child)
+      into v_bad using c_demo;
+    if v_bad > 0 then
+      raise exception 'refresh_demo_dash: % % row(s) cross the demo session boundary, refusing', v_bad, v_child;
+    end if;
+  end loop;
+
   -- Gate signals for the zones (a business that has connected everything) and
   -- the business name. mate_name and brand are left alone.
   update public.onboarding_sessions
@@ -124,9 +180,42 @@ begin
                                           || '{"name": "Bramblecrest Pest Control"}'::jsonb)
    where id = c_demo;
 
-  -- Clear. client_leads cascades to lead_messages, lead_postcall and
-  -- client_lead_payments (all on delete cascade).
+  -- Clear. Lead children first, each scoped by BOTH the demo lead and the
+  -- demo session, so the parent delete below has nothing left to cascade.
+  delete from public.lead_messages
+   where session_id = c_demo
+     and lead_id in (select id from public.client_leads where session_id = c_demo);
+  if to_regclass('public.lead_postcall') is not null then
+    execute 'delete from public.lead_postcall
+              where session_id = $1
+                and lead_id in (select id from public.client_leads where session_id = $1)'
+      using c_demo;
+  end if;
+  -- Refunds before payments: the payment delete guard (0021) refuses a delete
+  -- that would leave a lead's collected total below zero.
+  delete from public.client_lead_payments
+   where session_id = c_demo and amount_cents < 0
+     and lead_id in (select id from public.client_leads where session_id = c_demo);
+  delete from public.client_lead_payments
+   where session_id = c_demo
+     and lead_id in (select id from public.client_leads where session_id = c_demo);
+
+  -- Belt and braces: if any child row still points at a demo lead, the
+  -- parent delete would cascade into it. Refuse (rolls back everything).
+  foreach v_child in array array['lead_messages', 'lead_postcall', 'client_lead_payments'] loop
+    continue when to_regclass('public.' || v_child) is null;
+    execute format(
+      'select count(*) from public.%I c join public.client_leads l on l.id = c.lead_id
+        where l.session_id = $1', v_child)
+      into v_bad using c_demo;
+    if v_bad > 0 then
+      raise exception 'refresh_demo_dash: % % row(s) still reference demo leads, refusing', v_bad, v_child;
+    end if;
+  end loop;
+
   delete from public.client_leads             where session_id = c_demo;
+  -- No foreign key points at these (checked in (a)), so each delete removes
+  -- the demo session's rows and nothing else.
   delete from public.client_events            where session_id = c_demo;
   delete from public.client_appointments      where session_id = c_demo;
   delete from public.client_reactivation      where session_id = c_demo;
@@ -350,6 +439,16 @@ begin
     case when job_outcome = 'won' then quote_cents end,
     lost_reason
   from demo_lead;
+
+  -- Every demo lead must be visible: the dashboard reads client_leads with
+  -- is_test = false, and is_test is GENERATED from the phone (amos migration
+  -- 032: the founder and reseller tester phones). The 555-01xx numbers are
+  -- not on that list; if the list ever grows to cover one, refuse rather than
+  -- publish a demo with leads silently missing.
+  select count(*) into v_bad from public.client_leads where session_id = c_demo and is_test;
+  if v_bad > 0 then
+    raise exception 'refresh_demo_dash: % demo lead(s) evaluate is_test = true and would be hidden, refusing', v_bad;
+  end if;
 
   -- Cash: full payment on paid jobs, 30% deposit on accepted quotes.
   insert into public.client_lead_payments (lead_id, session_id, amount_cents, paid_at)
