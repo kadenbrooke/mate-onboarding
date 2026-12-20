@@ -1,5 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
-import { connectorOrigin, connectorTenant, trustedOAuthClient, verifyBearer } from "@/lib/connector/access";
+import { connectorOrigin, connectorTenant, verifyBearer } from "@/lib/connector/access";
+import { logConnectorRefusal } from "@/lib/connector/diagnostics";
 import { METADATA_PATH } from "@/lib/connector/paths";
 import { registerConnector } from "@/lib/connector/tools";
 import { dataWritesEnabled } from "@/lib/supabase/write-gate";
@@ -30,9 +31,13 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const identity = await verifyBearer(request);
-    if (!identity || !await trustedOAuthClient(identity.clientId)) return unauthorized();
+    if (!identity) return unauthorized();
     const tenant = await connectorTenant(identity.userId);
-    if (!tenant) return Response.json({ error: "Connector access denied." }, { status: 403, headers: privateHeaders });
+    if ("branch" in tenant) {
+      logConnectorRefusal("mcp_tenant", tenant.branch, tenant.response);
+      if (tenant.unavailable) throw new Error("Connector tenant unavailable");
+      return Response.json({ error: "Connector access denied." }, { status: 403, headers: privateHeaders });
+    }
     const refused = await listenRefusal(request);
     if (refused) {
       refused.headers.set("Cache-Control", "no-store");
@@ -41,7 +46,7 @@ export async function POST(request: Request): Promise<Response> {
 
     // Capture this request's verified identity in the tool closures.
     const handler = createMcpHandler(
-      server => registerConnector(server, { ...tenant, clientId: identity.clientId }, resource.origin, dataWritesEnabled()),
+      server => registerConnector(server, { ...tenant.value, clientId: identity.clientId }, resource.origin, dataWritesEnabled()),
       { serverInfo: { name: "Mate Leads", version: "1.0.0" } },
     );
     const response = await handler(request);

@@ -43,9 +43,12 @@ let changeStageAtPatch: boolean;
 let signingKeyId: string;
 let jwksFailure: number | "network" | null;
 let jwksRequests: number;
+let registrationUnavailable: boolean;
+let membershipUnavailable: boolean;
 let callbacks: string[];
 
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", new URL(ISSUER).origin);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fake-publishable");
   vi.stubEnv("SUPABASE_SECRET_KEY", "fake-service-role");
@@ -59,6 +62,8 @@ beforeEach(() => {
   signingKeyId = jwk.kid;
   jwksFailure = null;
   jwksRequests = 0;
+  registrationUnavailable = false;
+  membershipUnavailable = false;
   callbacks = ["https://claude.ai/api/mcp/auth_callback"];
   requests = [];
   const lead = { name: "Sample lead", service: "Paving", city: "Sample City", status: "open", created_at: now, status_updated_at: null, is_test: false };
@@ -91,10 +96,13 @@ beforeEach(() => {
     if (url.pathname === "/auth/v1/.well-known/jwks.json") {
       jwksRequests += 1;
       if (jwksFailure === "network") throw new TypeError("Fake network outage");
-      if (jwksFailure) return Response.json({ message: "Fake upstream outage" }, { status: jwksFailure });
+      if (jwksFailure) return Response.json({ message: `Fake upstream outage for ${USER}` }, { status: jwksFailure });
       return Response.json({ keys: [{ ...jwk, kid: signingKeyId }] });
     }
     if (url.pathname.startsWith("/auth/v1/admin/oauth/clients/")) {
+      if (registrationUnavailable) {
+        return Response.json({ message: `Fake lookup failure for ${CLIENT}` }, { status: 503 });
+      }
       return Response.json({ redirect_uris: [
         ...callbacks,
         ...(url.pathname.endsWith(UNTRUSTED_CLIENT) ? ["https://untrusted.example/callback"] : []),
@@ -103,6 +111,9 @@ beforeEach(() => {
     const table = url.pathname.replace("/rest/v1/", "");
     if (!(table in tables)) throw new Error(`Unexpected fake table: ${table}`);
     requests.push({ table, method: request.method, filters: url.searchParams });
+    if (table === "portal_members" && membershipUnavailable) {
+      return Response.json({ message: `Fake membership failure for ${USER}` }, { status: 500 });
+    }
     if (request.method === "PATCH" && changeStageAtPatch) {
       tables.client_leads[0].status = "quoted";
     }
@@ -143,6 +154,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -171,10 +183,19 @@ const tool = async (name: string, args: Record<string, unknown> = {}) =>
   unwrap(await rpc("tools/call", { name, arguments: args }));
 const patches = () => requests.filter(request => request.method === "PATCH");
 
+function expectSafeRefusal(fields: Record<string, unknown>, ...sensitive: string[]) {
+  expect(console.log).toHaveBeenCalledTimes(1);
+  const [line] = vi.mocked(console.log).mock.calls[0];
+  expect(JSON.parse(line)).toMatchObject({ event: "mate_connector_refusal", ...fields });
+  for (const value of sensitive) expect(line).not.toContain(value);
+}
+
 describe("Mate MCP endpoint", () => {
   it("challenges unauthenticated requests and advertises the pinned project issuer", async () => {
     const response = await rpc("tools/list", {}, null);
     expect(response.status).toBe(401);
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"branch":"missing_bearer"'));
     expect(response.headers.get("WWW-Authenticate")).toBe(`Bearer resource_metadata="${MATE}/.well-known/oauth-protected-resource"`);
     expect(await metadata(new Request("https://fake-host.example/")).json()).toMatchObject({
       resource: MATE + "/api/mcp", authorization_servers: [ISSUER],
@@ -217,9 +238,14 @@ describe("Mate MCP endpoint", () => {
     jwksFailure = failure;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const response = await rpc("tools/list", {}, signedToken({}, "uncached-test-key"));
+      const token = signedToken({}, "uncached-test-key");
+      const response = await rpc("tools/list", {}, token);
       expect(response.status).toBe(503);
       expect(response.headers.has("WWW-Authenticate")).toBe(false);
+      expectSafeRefusal({
+        stage: "verify_bearer", branch: "claims_upstream_unavailable",
+        status: failure === "network" ? 0 : failure, message: "[redacted]",
+      }, token, USER, CLIENT);
       expect(jwksRequests).toBe(1);
       expect(requests).toEqual([]);
     } finally {
@@ -227,14 +253,38 @@ describe("Mate MCP endpoint", () => {
     }
   });
 
+  it("logs a single safe refusal when OAuth registration lookup is unavailable", async () => {
+    registrationUnavailable = true;
+    const token = signedToken();
+    const response = await rpc("tools/list", {}, token);
+    expect(response.status).toBe(503);
+    expect(response.headers.has("WWW-Authenticate")).toBe(false);
+    expectSafeRefusal({
+      stage: "verify_bearer", branch: "client_lookup_error", status: 503, message: "[redacted]",
+    }, token, USER, CLIENT);
+    expect(requests).toEqual([]);
+  });
+
+  it("accepts a signed OAuth access token with an authenticated audience array", async () => {
+    expect((await rpc("tools/list", {}, signedToken({ aud: ["authenticated"], aal: "aal1" }))).status).toBe(200);
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["wrong issuer", { iss: "https://other-auth.example/auth/v1" }],
-    ["wrong audience", { aud: "other-client" }],
-    ["expired", { exp: 0 }],
-    ["web session", { client_id: null }],
-    ["untrusted OAuth registration", { client_id: UNTRUSTED_CLIENT }],
-  ])("rejects an access token with %s", async (_, claims) => {
-    expect((await rpc("tools/list", {}, signedToken(claims))).status).toBe(401);
+    ["issuer_mismatch", { iss: "https://other-auth.example/auth/v1" }],
+    ["audience_mismatch", { aud: "other-client" }],
+    ["expired", { exp: 1 }],
+    ["missing_client_id", { client_id: undefined }],
+    ["untrusted_client", { client_id: UNTRUSTED_CLIENT }],
+  ])("logs %s for a rejected access token", async (branch, claims) => {
+    const token = signedToken(claims);
+    expect((await rpc("tools/list", {}, token)).status).toBe(401);
+    expect(console.log).toHaveBeenCalledTimes(1);
+    const [line] = vi.mocked(console.log).mock.calls[0];
+    expect(JSON.parse(line)).toMatchObject({ event: "mate_connector_refusal", stage: "verify_bearer", branch });
+    for (const value of [token, USER, CLIENT, UNTRUSTED_CLIENT, ...Object.values(claims)]) {
+      if (typeof value === "string") expect(line).not.toContain(value);
+    }
     expect(requests.every(request => ["portal_members", "onboarding_sessions"].includes(request.table))).toBe(true);
   });
 
@@ -251,7 +301,19 @@ describe("Mate MCP endpoint", () => {
   });
 
   it.each([OTHER, NO_MEMBERSHIP])("denies a user without membership in the enabled tenant", async subject => {
-    expect((await rpc("tools/call", { name: "pipeline", arguments: {} }, signedToken({ sub: subject }))).status).toBe(403);
+    const token = signedToken({ sub: subject });
+    expect((await rpc("tools/call", { name: "pipeline", arguments: {} }, token)).status).toBe(403);
+    expectSafeRefusal({ stage: "mcp_tenant", branch: "tenant_membership_refused" }, token, subject, A);
+    expect(requests.map(request => request.table)).toEqual(["portal_members"]);
+  });
+
+  it("logs a single safe refusal when tenant membership lookup is unavailable", async () => {
+    membershipUnavailable = true;
+    const token = signedToken();
+    expect((await rpc("tools/list", {}, token)).status).toBe(503);
+    expectSafeRefusal({
+      stage: "mcp_tenant", branch: "tenant_membership_error", status: 500, message: "[redacted]",
+    }, token, USER, A);
     expect(requests.map(request => request.table)).toEqual(["portal_members"]);
   });
 
