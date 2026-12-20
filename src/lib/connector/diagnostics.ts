@@ -48,7 +48,7 @@ export type RefusalResponse = { data?: unknown; error?: unknown; status?: number
 export type ConsentStage = "consent" | "consent_action" | "approve" | "deny";
 
 export function logConnectorRefusal(
-  stage: ConsentStage | "verify_bearer",
+  stage: ConsentStage | "verify_bearer" | "mcp_tenant",
   branch: string,
   { data, error, status }: RefusalResponse = {},
 ): string {

@@ -100,7 +100,10 @@ export async function verifyBearer(request: Request): Promise<{ userId: string; 
     // Supabase reports fetch failures through AuthRetryableFetchError. Let the
     // route send 503 for Auth outages so hosts keep the user's connection.
     if (isAuthRetryableFetchError(error) || error instanceof AuthUnknownError ||
-        (isAuthError(error) && (error.status === 429 || (error.status ?? 0) >= 500))) throw error;
+        (isAuthError(error) && (error.status === 429 || (error.status ?? 0) >= 500))) {
+      logConnectorRefusal("verify_bearer", "claims_upstream_unavailable", { error });
+      throw error;
+    }
     return { data: null, error };
   });
   const { data, error } = result;
@@ -124,8 +127,9 @@ export async function verifyBearer(request: Request): Promise<{ userId: string; 
 
   const client = await trustedOAuthClient(claims.client_id);
   if ("branch" in client) {
+    logConnectorRefusal("verify_bearer", client.branch, client.response ?? response);
     if (client.unavailable) throw new Error("Connector OAuth registration unavailable");
-    return refuse(client.branch, client.response ?? response);
+    return null;
   }
   return { userId: claims.sub, clientId: claims.client_id };
 }

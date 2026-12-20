@@ -1,5 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
 import { connectorOrigin, connectorTenant, verifyBearer } from "@/lib/connector/access";
+import { logConnectorRefusal } from "@/lib/connector/diagnostics";
 import { METADATA_PATH } from "@/lib/connector/paths";
 import { registerConnector } from "@/lib/connector/tools";
 import { dataWritesEnabled } from "@/lib/supabase/write-gate";
@@ -33,6 +34,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!identity) return unauthorized();
     const tenant = await connectorTenant(identity.userId);
     if ("branch" in tenant) {
+      logConnectorRefusal("mcp_tenant", tenant.branch, tenant.response);
       if (tenant.unavailable) throw new Error("Connector tenant unavailable");
       return Response.json({ error: "Connector access denied." }, { status: 403, headers: privateHeaders });
     }
