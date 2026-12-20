@@ -28,16 +28,16 @@ if (!/^[0-9a-f-]{36}$/i.test(sessionId)) {
 
 // Hard blocklist that fires on EVERY run (plain seed AND --locked), before any
 // network call: never write to the prospect-facing demo (b7573135) or the real
-// J&C production session (61400e73). A plain seed would splash 40 synthetic
+// client production session (61400e73). A plain seed would splash 40 synthetic
 // leads onto a live page where fake and real leads are indistinguishable --
 // the exact incident this dashboard already had. The walkthrough demo must be
 // its own separate is_demo session.
 const PROTECTED_SESSIONS = new Set([
   'b7573135-d4ec-43bb-bf33-a1d365739784', // prospect demo
-  '61400e73-0570-4167-88d9-d3a69650b15b', // real J&C
+  '61400e73-0570-4167-88d9-d3a69650b15b', // real client
 ]);
 if (PROTECTED_SESSIONS.has(sessionId.toLowerCase())) {
-  console.error(`refusing to run against protected session ${sessionId} (real J&C / prospect demo)`);
+  console.error(`refusing to run against protected session ${sessionId} (real client / prospect demo)`);
   process.exit(1);
 }
 
@@ -68,7 +68,7 @@ async function upsertOrDie(table, row) {
 }
 
 const CITIES = ['Orem','Provo','Lehi','Springville'];
-const SERVICES = ['Driveway','Parking lot','Sealcoat'];
+const SERVICES = ['General pest','Rodent','Termite'];
 const SOURCES = ['missed_call','missed_call','texted_in','texted_in','web_form','referral','revived'];
 const NAMES = ['Mike R.','Dana W.','Carl B.','Joe M.','Karen B.','Todd R.','Amy S.','Luis G.','Pat H.','Sam T.'];
 
@@ -88,7 +88,7 @@ if (!skipLeads) {
       referrer_name: Math.random() < 0.15 ? 'Joe M.' : null,
       score: 40 + Math.floor(Math.random() * 60),
       status,
-      quote_cents: (2000 + Math.floor(Math.random() * 6000)) * 100,
+      quote_cents: (150 + Math.floor(Math.random() * 900)) * 100,
       contacted: Math.random() < 0.7,
       after_hours: Math.random() < 0.3,
       first_reply_seconds: 15 + Math.floor(Math.random() * 40),
@@ -123,7 +123,7 @@ const appts = Array.from({ length: 14 }, (_, i) => ({
   session_id: sessionId,
   customer_name: NAMES[i % NAMES.length],
   service: SERVICES[i % SERVICES.length],
-  price_cents: (2500 + (i % 5) * 900) * 100,
+  price_cents: (150 + (i % 5) * 120) * 100,
   starts_at: new Date(now + (i - 6) * 86400_000 * 2 + 17 * 3600_000).toISOString(),
 }));
 await insertOrDie('client_appointments', appts);

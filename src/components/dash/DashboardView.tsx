@@ -66,7 +66,7 @@ function LinkCard({ href, label }: { href: string; label: string }) {
   );
 }
 
-export function DashboardView({ session, leads, optedOutPhones = [], optedOutReadAvailable = true, returns = null, data, locks, glance }: {
+export function DashboardView({ session, leads, optedOutPhones = [], optedOutReadAvailable = true, returns = null, data, locks, glance, isDemo = false }: {
   session: {
     id: string; mate_name?: string | null;
     agent_name?: string;
@@ -85,6 +85,9 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   locks: Record<ZoneId, ZoneLock | null>;
   /** Month Overview counts computed server-side from ungated data (page.tsx). */
   glance: { activeAgents: number; reviewsCollected: number };
+  /** The public sample dashboard. Hides the NEEDS ATTENTION placeholder, which
+   *  has no queue behind it yet and would read as unfinished in a sales demo. */
+  isDemo?: boolean;
 }) {
   const [view, setView] = useState<MobileView>('home');
   // Turns a computed lock into the prop SectionCard expects, or undefined when
@@ -303,6 +306,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
           activeAgents={glance.activeAgents}
           reviewsCollected={glance.reviewsCollected}
           hoursSaved={hero.hoursSaved}
+          hideNeedsAttention={isDemo}
         />
         <HeroStrip
           {...hero}
@@ -342,6 +346,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
                   activeAgents={glance.activeAgents}
                   reviewsCollected={glance.reviewsCollected}
                   hoursSaved={hero.hoursSaved}
+                  hideNeedsAttention={isDemo}
                   variant="mobile"
                   onSelectView={switchView}
                 />

@@ -63,6 +63,16 @@ describe('MonthOverviewBanner', () => {
     expect(screen.getByText('3/5')).toBeInTheDocument();
   });
 
+  it('leaves Needs Attention out on the demo, widening Hours Saved to fill the row', () => {
+    render(
+      <MonthOverviewBanner overview={overview} sessionId="sess-1" activeAgents={5}
+        reviewsCollected={31} hoursSaved={9} hideNeedsAttention />,
+    );
+    expect(screen.queryByText('NEEDS ATTENTION')).toBeNull();
+    expect(screen.queryByText('coming soon')).toBeNull();
+    expect(screen.getByText('HOURS SAVED').closest('button')!.className).toContain('month-overview-wide');
+  });
+
   it('shows the literal placeholder for Needs Attention, never a zero', () => {
     renderBanner();
     expect(screen.getByText('coming soon')).toBeInTheDocument();

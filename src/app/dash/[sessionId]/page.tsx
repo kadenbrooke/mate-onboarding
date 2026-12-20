@@ -6,7 +6,7 @@ import type { DashCapability } from '@/components/dash/types';
 import { DashboardView } from '@/components/dash/DashboardView';
 import type { DashData } from '@/components/dash/types';
 import { requireDashAccess } from '@/lib/portal/dash-gate';
-import { resolveSessionId } from '@/lib/portal/demo';
+import { DEMO_CREW_CAPABILITIES, resolveSessionId } from '@/lib/portal/demo';
 import { adTotals, type AdMetricRow } from '@/lib/metrics/ads';
 import { fetchMoneyTotals, type MoneyQuery } from '@/lib/metrics/money';
 import { zoneLocks } from '@/lib/dash/locks';
@@ -27,7 +27,7 @@ export default async function DashPage({ params }: { params: Promise<{ sessionId
   // Load session - also fetch contact_id so we can join client_capabilities
   const { data: session } = await supabase
     .from('onboarding_sessions')
-    .select('id, mate_name, contact_id, collected, agent_enabled, operator_phone, created_at')
+    .select('id, mate_name, contact_id, collected, agent_enabled, operator_phone, created_at, is_demo')
     .eq('id', sessionId)
     .single();
   if (!session) notFound();
@@ -206,11 +206,17 @@ export default async function DashPage({ params }: { params: Promise<{ sessionId
 
   // Map client_capabilities rows: capability_key -> key
   const rawCaps = capabilitiesResult.data ?? [];
-  const capabilities: DashCapability[] = rawCaps.map((row) => ({
-    key: String(row.capability_key),
-    label: String(row.label),
-    status: String(row.status),
-  }));
+  const isDemo = session.is_demo === true;
+  // The public demo has no CRM contact, so no capability rows: its crew is the
+  // fixed demo roster (lib/portal/demo.ts). A demo that somehow has a contact
+  // keeps reading that contact's rows like any client.
+  const capabilities: DashCapability[] = isDemo && !session.contact_id
+    ? DEMO_CREW_CAPABILITIES.map(c => ({ ...c }))
+    : rawCaps.map((row) => ({
+        key: String(row.capability_key),
+        label: String(row.label),
+        status: String(row.status),
+      }));
 
   const rawData: DashData = {
     events: eventsResult.data ?? [],
@@ -268,6 +274,7 @@ export default async function DashPage({ params }: { params: Promise<{ sessionId
       data={data}
       locks={locks}
       glance={glance}
+      isDemo={isDemo}
     />
   );
 }
