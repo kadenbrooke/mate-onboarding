@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { DEMO_CREW_CAPABILITIES } from '@/lib/portal/demo';
 import { render, screen } from '@testing-library/react';
 import { CrewRoster } from './CrewRoster';
 import { AgentActivity } from './AgentActivity';
@@ -39,6 +40,14 @@ describe('CrewRoster', () => {
     // Only Command Center, which is live by definition.
     expect(screen.getAllByText('● LIVE')).toHaveLength(1);
     expect(screen.getAllByText('LOCKED')).toHaveLength(4);
+  });
+
+  it('drops "coming soon" from an agent once it is live (the demo crew)', () => {
+    render(<CrewRoster capabilities={[...DEMO_CREW_CAPABILITIES]} />);
+    expect(screen.getAllByText('● LIVE')).toHaveLength(5);
+    expect(screen.queryByText('coming soon')).toBeNull();
+    expect(screen.getByText('wins back past customers')).toBeInTheDocument();
+    expect(screen.getByText('turns happy jobs into reviews')).toBeInTheDocument();
   });
 });
 

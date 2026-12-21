@@ -14,3 +14,16 @@ export const DEMO_ALIAS = "demo";
 export function resolveSessionId(sessionId: string): string {
   return sessionId === DEMO_ALIAS ? DEMO_SESSION_ID : sessionId;
 }
+
+// The demo business runs the whole Auto Mate 5 crew. A real client's crew comes
+// from client_capabilities, which is keyed on a CRM contact; the demo session
+// has no contact and must never get one (the CRM is our real customer list), so
+// its four capability-backed agents are declared here instead. Command Center
+// is always live and needs no row. Used only when the session is is_demo AND
+// has no contact_id (see app/dash/[sessionId]/page.tsx).
+export const DEMO_CREW_CAPABILITIES: ReadonlyArray<{ key: string; label: string; status: string }> = [
+  { key: "first_responder", label: "First Responder", status: "live" },
+  { key: "cultivator", label: "Cultivator", status: "live" },
+  { key: "reactivator", label: "Reactivator", status: "live" },
+  { key: "reputation_builder", label: "Reputation Builder", status: "live" },
+];

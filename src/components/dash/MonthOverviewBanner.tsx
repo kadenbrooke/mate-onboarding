@@ -37,8 +37,10 @@ function TrendPill({ pct }: { pct: number }) {
   );
 }
 
-function StatTile({ icon, label, big, sub, trend, href, onActivate }: {
+function StatTile({ icon, label, big, sub, trend, href, onActivate, className }: {
   icon: React.ReactNode; label: string; big: React.ReactNode; sub?: string;
+  /** Extra grid class (the wide last tile when NEEDS ATTENTION is hidden). */
+  className?: string;
   trend?: { pct: number };
   /** Navigates to another route (NEW LEADS -> the pipeline sheet). */
   href?: string;
@@ -89,7 +91,7 @@ function StatTile({ icon, label, big, sub, trend, href, onActivate }: {
   // honour. NEEDS ATTENTION is the current example: still "coming soon".
   if (href) {
     return (
-      <Link href={href} className="stat-tile-link" style={tileStyle} aria-label={`${label}: open pipeline`}>
+      <Link href={href} className={['stat-tile-link', className].filter(Boolean).join(' ')} style={tileStyle} aria-label={`${label}: open pipeline`}>
         {body}
       </Link>
     );
@@ -99,7 +101,7 @@ function StatTile({ icon, label, big, sub, trend, href, onActivate }: {
       <button
         type="button"
         onClick={onActivate}
-        className="stat-tile-link"
+        className={['stat-tile-link', className].filter(Boolean).join(' ')}
         style={{ ...tileStyle, textAlign: 'left', border: 'none', font: 'inherit', cursor: 'pointer' }}
         aria-label={`${label}: jump to details`}
       >
@@ -107,7 +109,7 @@ function StatTile({ icon, label, big, sub, trend, href, onActivate }: {
       </button>
     );
   }
-  return <div style={tileStyle}>{body}</div>;
+  return <div className={className} style={tileStyle}>{body}</div>;
 }
 
 function CountedNumber({ value }: { value: number }) {
@@ -128,7 +130,7 @@ const TILE_TARGETS = {
 
 export function MonthOverviewBanner({
   overview, activeAgents, reviewsCollected, hoursSaved, sessionId,
-  variant = 'desktop', onSelectView,
+  variant = 'desktop', onSelectView, hideNeedsAttention = false,
 }: {
   overview: MonthOverview;
   /** Route id for the drill-down links off the tiles (NEW LEADS -> pipeline). */
@@ -147,6 +149,9 @@ export function MonthOverviewBanner({
   /** Agent-hours saved this week: the metric the retired HOURS SAVED hero card
    *  carried, same calculation (actions x minutes-per-action). */
   hoursSaved: number;
+  /** Leave the NEEDS ATTENTION placeholder out (the public demo). The last
+   *  tile then spans two tracks so the grid has no hole. */
+  hideNeedsAttention?: boolean;
 }) {
   // Desktop scrolls the zone into view (same mechanism as the IconRail);
   // mobile hands the tab switch back to DashboardView, which owns that state.
@@ -201,6 +206,10 @@ export function MonthOverviewBanner({
         @media (max-width: 340px) {
           .month-overview-grid { grid-template-columns: minmax(0, 1fr) !important; }
         }
+        .month-overview-wide { grid-column: span 2; }
+        @media (max-width: 340px) {
+          .month-overview-wide { grid-column: auto; }
+        }
         .stat-tile-link { transition: background 120ms ease; }
         .stat-tile-link:hover { background: rgba(255,255,255,0.24) !important; }
         .stat-tile-link:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -233,11 +242,13 @@ export function MonthOverviewBanner({
         {/* Placeholder until the attention queue exists. Deliberately not "0":
             a zero would claim nothing needs the client, which we cannot yet
             say truthfully. */}
-        <StatTile
-          icon={<Warning size={13} weight="bold" />}
-          label="NEEDS ATTENTION"
-          big={<span style={{ fontSize: 15, fontFamily: FONT_BODY }}>coming soon</span>}
-        />
+        {!hideNeedsAttention && (
+          <StatTile
+            icon={<Warning size={13} weight="bold" />}
+            label="NEEDS ATTENTION"
+            big={<span style={{ fontSize: 15, fontFamily: FONT_BODY }}>coming soon</span>}
+          />
+        )}
         <StatTile
           icon={<Star size={13} weight="fill" />}
           label="REVIEWS COLLECTED"
@@ -250,6 +261,7 @@ export function MonthOverviewBanner({
           big={<>{Math.round(hoursSaved)}h</>}
           sub="handled while you worked, this week"
           onActivate={activate(TILE_TARGETS.hours)}
+          className={hideNeedsAttention ? 'month-overview-wide' : undefined}
         />
       </div>
     </div>
