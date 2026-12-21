@@ -1,6 +1,7 @@
 import { createMcpHandler } from "mcp-handler";
 import { connectorOrigin, connectorTenant, verifyBearer } from "@/lib/connector/access";
 import { logConnectorRefusal } from "@/lib/connector/diagnostics";
+import { logRpcResponse, readRpcRequests } from "@/lib/connector/request-log";
 import { METADATA_PATH } from "@/lib/connector/paths";
 import { registerConnector } from "@/lib/connector/tools";
 import { dataWritesEnabled } from "@/lib/supabase/write-gate";
@@ -16,6 +17,12 @@ export const DELETE = methodNotAllowed;
 const privateHeaders = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request): Promise<Response> {
+  const startedAt = performance.now();
+  const requests = await readRpcRequests(request);
+  return logRpcResponse(requests, await handle(request), startedAt);
+}
+
+async function handle(request: Request): Promise<Response> {
   const resource = connectorOrigin(request);
   if (!resource) return Response.json({ error: "Connector unavailable." }, { status: 503, headers: privateHeaders });
   const origin = request.headers.get("origin");

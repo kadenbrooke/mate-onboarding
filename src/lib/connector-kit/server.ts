@@ -21,6 +21,9 @@ export const LEGACY_RESOURCE_URI_KEY = "ui/resourceUri";
 /** Keep every result well under the hosts' limits (Claude drops >~150k chars). */
 export const MAX_RESULT_CHARS = 20_000;
 
+/** Shown instead of a result whose structuredContent does not match its outputSchema. */
+export const UNEXPECTED_RESULT = "Mate returned something this screen cannot show. Try again.";
+
 /** An error a tool reports back to the caller as text (bad id, wrong step). */
 export class ToolInputError extends Error {}
 
@@ -65,6 +68,13 @@ interface ToolSpec<S extends z.ZodObject> {
   /** The screen this tool's result renders in (and, for actions, the screen allowed to call it). */
   resourceUri: string;
   inputSchema: S;
+  /**
+   * Shape of the result's structuredContent. Checked here before a result
+   * leaves the server, and NOT advertised in tools/list. The AMOS demo and
+   * Swingin clock connectors, whose screens render in Claude, send no
+   * outputSchema; it was the one tool-metadata difference while Mate's
+   * screens failed to display there.
+   */
   outputSchema: z.ZodObject;
   annotations?: ToolAnnotations;
 }
@@ -78,28 +88,34 @@ export function registerScreenTool<S extends z.ZodObject>(
   spec: ToolSpec<S>,
   handler: Handler<S>,
 ): void {
+  // Type args are <OutputArgs, InputArgs>; no outputSchema is passed (see ToolSpec).
   server.registerTool<z.ZodObject, z.ZodObject>(
     name,
     {
       title: spec.title,
       description: spec.description,
       inputSchema: spec.inputSchema,
-      outputSchema: spec.outputSchema,
       annotations: { title: spec.title, readOnlyHint: true, ...spec.annotations },
+      // Same shape as the demo and clock connectors that render in Claude.
       _meta: {
         ui: { resourceUri: spec.resourceUri, visibility: ["model", "app"] },
-        securitySchemes: [{ type: "oauth2", scopes: [] }],
+        securitySchemes: [{ type: "oauth2" }],
         [LEGACY_RESOURCE_URI_KEY]: spec.resourceUri,
       },
     },
     // The SDK has already parsed args against inputSchema by the time this runs.
     async (args: unknown) => {
+      let result: CallToolResult;
       try {
-        return await handler(args as z.infer<S>);
+        result = await handler(args as z.infer<S>);
       } catch (err) {
         if (err instanceof ToolInputError) return errorResult(err.message);
         throw err;
       }
+      if (!result.isError && !spec.outputSchema.safeParse(result.structuredContent).success) {
+        return errorResult(UNEXPECTED_RESULT);
+      }
+      return result;
     },
   );
 }

@@ -27,6 +27,11 @@ function leadLine(row: { leadId: string; name: string; service: string; city: st
   ].filter(Boolean).join(" · ");
 }
 
+/** Every tool registerConnector registers, in order (the request log's allowlist). */
+export const CONNECTOR_TOOL_NAMES = [
+  "pipeline", "hot_leads", "lead_conversation", "appointments", "recent_activity", "move_lead_stage",
+] as const;
+
 export function registerConnector(server: McpServer, actor: ConnectorActor, writesEnabled: boolean) {
   Object.values(screens).forEach(screen => registerScreenResource(server, screen));
 
