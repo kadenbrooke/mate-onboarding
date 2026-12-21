@@ -1,4 +1,5 @@
-const AUTHORIZATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Supabase Auth generates 32 unpadded, lowercase standard Base32 characters.
+const AUTHORIZATION_ID = /^[a-z2-7]{32}$/;
 
 export const CONSENT_PATH = "/oauth/consent";
 
@@ -7,7 +8,7 @@ export function authorizationId(value: unknown): string | null {
 }
 
 export function consentPath(id: string): string {
-  return `${CONSENT_PATH}?authorization_id=${id}`;
+  return `${CONSENT_PATH}?authorization_id=${encodeURIComponent(id)}`;
 }
 
 /** The existing Google callback only accepts connector consent as a special return path. */

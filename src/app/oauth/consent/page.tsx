@@ -28,7 +28,7 @@ async function consentRequest(id: string, stage: ConsentStage) {
   }));
   if ("branch" in tenant) return refuse(tenant.branch, tenant.response);
 
-  const result = await supabase.auth.oauth.getAuthorizationDetails(id)
+  const result = await supabase.auth.oauth.getAuthorizationDetails(encodeURIComponent(id))
     .catch((error: unknown) => ({ data: null, error }));
   const { data, error } = result;
   if (error) return refuse("details_error", result);
@@ -96,9 +96,10 @@ export default async function ConsentPage({ searchParams }: {
     const current = await consentRequest(id, decision);
     if ("reason" in current) return finishFailure(current.reason);
     const oauth = current.supabase.auth.oauth;
+    const authorizationSegment = encodeURIComponent(id);
     const result = await (decision === "approve"
-      ? oauth.approveAuthorization(id, { skipBrowserRedirect: true })
-      : oauth.denyAuthorization(id, { skipBrowserRedirect: true }))
+      ? oauth.approveAuthorization(authorizationSegment, { skipBrowserRedirect: true })
+      : oauth.denyAuthorization(authorizationSegment, { skipBrowserRedirect: true }))
       .catch((error: unknown) => ({ data: null, error }));
     if (result.error) return finishFailure(logConnectorRefusal(decision, "decision_error", result));
     if (result.data == null) return finishFailure(logConnectorRefusal(decision, "decision_empty", result));
