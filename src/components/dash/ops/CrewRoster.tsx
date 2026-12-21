@@ -23,14 +23,17 @@ import type { DashCapability } from '../types';
 // Per-agent presentation. The roster itself (keys, labels, capability_key
 // aliases) lives in metrics/crew.ts so the AGENTS ACTIVE tile counts exactly
 // what this card draws; only the icon and the one-line hint are view concerns.
-const PRESENTATION: Record<string, { icon: ReactNode; hint: string }> = {
+// `hint` shows while the agent is not live; `liveHint`, when set, replaces it
+// once the agent is live (an agent marked "coming soon" stops saying so the
+// moment a client has it running).
+const PRESENTATION: Record<string, { icon: ReactNode; hint: string; liveHint?: string }> = {
   first_responder: { icon: <Lightning size={17} weight="fill" />, hint: 'answers every lead in seconds' },
   cultivator: { icon: <Plant size={17} weight="fill" />, hint: 'follows up until they book' },
   // SquaresFour is already the Dashboard icon in the top bar; Command Center is
   // that dashboard, so it carries the same glyph.
   command_center: { icon: <SquaresFour size={17} weight="fill" />, hint: 'this dashboard, your whole operation' },
-  reactivator: { icon: <ArrowsClockwise size={17} weight="bold" />, hint: 'coming soon' },
-  reputation_builder: { icon: <Star size={17} weight="fill" />, hint: 'coming soon' },
+  reactivator: { icon: <ArrowsClockwise size={17} weight="bold" />, hint: 'coming soon', liveHint: 'wins back past customers' },
+  reputation_builder: { icon: <Star size={17} weight="fill" />, hint: 'coming soon', liveHint: 'turns happy jobs into reviews' },
 };
 
 function CrewChip({ icon, live }: { icon: ReactNode; live: boolean }) {
@@ -134,7 +137,7 @@ function CrewRow({ agent, live }: {
             marginTop: 2,
           }}
         >
-          {view.hint}
+          {live && view.liveHint ? view.liveHint : view.hint}
         </div>
       </div>
       <StatusPill live={live} />
