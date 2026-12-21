@@ -351,11 +351,24 @@ describe("Mate MCP endpoint", () => {
       .map((entry: { name: string }) => entry.name)).toEqual(["move_lead_stage"]);
     const resources = await unwrap(await rpc("resources/list"));
     expect(resources.resources).toHaveLength(6);
-    const screen = await unwrap(await rpc("resources/read", { uri: "ui://mate-leads/pipeline.html" }));
-    expect(screen.contents[0]).toMatchObject({
-      mimeType: "text/html;profile=mcp-app",
-      _meta: { ui: { domain: MATE, csp: { connectDomains: [], resourceDomains: [] } } },
-    });
+    // Every tool's screen is listed and readable with the same metadata shape as
+    // the AMOS demo connector Claude renders. Claude refuses to draw a screen
+    // whose `_meta.ui.domain` is not its own claudemcpcontent.com sandbox name
+    // ("There was a problem displaying content"), so no domain at all.
+    for (const entry of list.tools as { _meta: Record<string, unknown> & { ui: { resourceUri: string } } }[]) {
+      const uri = entry._meta.ui.resourceUri;
+      expect(entry._meta).toMatchObject({ ui: { resourceUri: uri, visibility: ["model", "app"] }, "ui/resourceUri": uri });
+      const listed = resources.resources.find((resource: { uri: string }) => resource.uri === uri);
+      expect(listed).toMatchObject({ mimeType: "text/html;profile=mcp-app", _meta: { ui: { prefersBorder: false } } });
+      expect(listed._meta).toEqual({ ui: { prefersBorder: false } });
+      const screen = await unwrap(await rpc("resources/read", { uri }));
+      expect(screen.contents).toHaveLength(1);
+      expect(screen.contents[0]).toEqual({
+        uri, mimeType: "text/html;profile=mcp-app", text: expect.stringMatching(/^<!DOCTYPE html>/), _meta: { ui: { prefersBorder: false } },
+      });
+      expect(screen.contents[0].text).not.toMatch(/<script[^>]+src=|<link[^>]+href=|@import|url\(\s*["']?https?:/i);
+    }
+    expect(JSON.stringify(resources)).not.toContain('"domain"');
 
     const results = await Promise.all(names.map(name => tool(name,
       name === "lead_conversation" ? { leadId: LEAD } : name === "move_lead_stage" ? { leadId: LEAD, stage: "booked" } : {},

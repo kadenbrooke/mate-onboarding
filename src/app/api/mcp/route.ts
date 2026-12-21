@@ -46,7 +46,7 @@ export async function POST(request: Request): Promise<Response> {
 
     // Capture this request's verified identity in the tool closures.
     const handler = createMcpHandler(
-      server => registerConnector(server, { ...tenant.value, clientId: identity.clientId }, resource.origin, dataWritesEnabled()),
+      server => registerConnector(server, { ...tenant.value, clientId: identity.clientId }, dataWritesEnabled()),
       { serverInfo: { name: "Mate Leads", version: "1.0.0" } },
     );
     const response = await handler(request);

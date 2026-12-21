@@ -35,6 +35,7 @@ var at = new Intl.DateTimeFormat("en-US", {
 });
 function stage(value) { return labels[pick(value, stages, "open")]; }
 function stamp(value) {
+  if (typeof value !== "string" || !value) return "";
   var date = new Date(value);
   return isNaN(date.getTime()) ? "" : at.format(date);
 }
@@ -64,7 +65,7 @@ function thread(data, back) {
       esc(stamp(row.at)) + '</span></div><p class="message">' + esc(row.body) + '</p></article>';
   }).join("");
   return (back ? '<button class="btn soft back" data-action="back">Back to leads</button>' : '') +
-    header(data.name, "Conversation", "chat") + (messages || empty("No messages or call notes yet.")) +
+    header(data.name || "Unnamed lead", "Conversation", "chat") + (messages || empty("No messages or call notes yet.")) +
     more(data.more, "Showing the 10 latest messages and call notes.");
 }
 function leadActions(event, redraw) {

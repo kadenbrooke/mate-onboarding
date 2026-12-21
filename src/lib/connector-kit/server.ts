@@ -34,16 +34,20 @@ interface ScreenResource {
   html: string;
   /** Whether the host should draw a border round the screen. */
   prefersBorder?: boolean;
-  domain: string;
 }
 
-/** Register the HTML a screen tool points at. Register each uri once. */
+/**
+ * Register the HTML a screen tool points at. Register each uri once.
+ *
+ * `_meta.ui` carries only `prefersBorder`, the same as the AMOS demo connector
+ * that renders in Claude. Never set `ui.domain` to the connector's own origin:
+ * Claude accepts only `<sha256(connector URL)[:32]>.claudemcpcontent.com` there
+ * and shows "There was a problem displaying content" instead of the screen for
+ * anything else. It is only needed when a screen runs its own OAuth. No `csp`
+ * either: the screens fetch nothing, which the host's default policy covers.
+ */
 export function registerScreenResource(server: McpServer, res: ScreenResource): void {
-  const ui = {
-    prefersBorder: res.prefersBorder ?? false,
-    domain: res.domain,
-    csp: { connectDomains: [], resourceDomains: [] },
-  };
+  const ui = { prefersBorder: res.prefersBorder ?? false };
   server.registerResource(
     res.name,
     res.uri,
