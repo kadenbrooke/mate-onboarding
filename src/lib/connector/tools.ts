@@ -27,8 +27,8 @@ function leadLine(row: { leadId: string; name: string; service: string; city: st
   ].filter(Boolean).join(" · ");
 }
 
-export function registerConnector(server: McpServer, actor: ConnectorActor, domain: string, writesEnabled: boolean) {
-  Object.values(screens).forEach(screen => registerScreenResource(server, { ...screen, domain }));
+export function registerConnector(server: McpServer, actor: ConnectorActor, writesEnabled: boolean) {
+  Object.values(screens).forEach(screen => registerScreenResource(server, screen));
 
   registerScreenTool(server, "pipeline", {
     title: screens.pipeline.name,
