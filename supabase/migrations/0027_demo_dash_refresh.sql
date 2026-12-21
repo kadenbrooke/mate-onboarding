@@ -567,7 +567,9 @@ begin
     from demo_lead where status = 'quoted' and job_outcome = 'won'
   union all
   select c_demo, name, service, quote_cents,
-         (((status_at at time zone c_tz)::date) + make_interval(hours => 8 + (abs(hashtext('sh:' || seed)) % 6))) at time zone c_tz
+         -- Never after the job was marked done (status_at can fall before 8 AM).
+         least((((status_at at time zone c_tz)::date) + make_interval(hours => 8 + (abs(hashtext('sh:' || seed)) % 6))) at time zone c_tz,
+               status_at)
     from demo_lead where status = 'serviced' and status_at > p_now - interval '42 days' and id <> c_jordan
   union all
   select c_demo, 'Jordan Ellis', 'General pest', 34900, (v_thu + time '09:00') at time zone c_tz
