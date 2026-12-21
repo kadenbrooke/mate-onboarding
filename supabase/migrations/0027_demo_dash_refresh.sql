@@ -110,8 +110,8 @@ declare
   v_fk text;
   -- Lead phones: the fictional 555-01xx range in 801 and 385. 0100 is the
   -- demo operator line, 0142 is Jordan's, 385-555-0190..0199 are left for the
-  -- missed calls that never became leads. One list, used by the pre-write
-  -- is_test check AND by the phone assignment below.
+  -- missed calls that never became leads. The one list the phone assignment
+  -- below draws from.
   v_pool text[] := array(
     select p from (
       select 1 as grp, x, '+1801555' || lpad(x::text, 4, '0') as p from generate_series(101, 199) x where x <> 142
@@ -119,8 +119,6 @@ declare
       select 2, x, '+1385555' || lpad(x::text, 4, '0') from generate_series(101, 189) x
     ) z order by grp, x);
   c_jordan_phone constant text := '+18015550142';
-  v_attgen "char";
-  v_expr text;
 begin
   -- Never wipe anything that is not the public demo.
   perform 1 from public.onboarding_sessions where id = c_demo and is_demo for update;
@@ -180,31 +178,6 @@ begin
       raise exception 'refresh_demo_dash: % % row(s) cross the demo session boundary, refusing', v_bad, v_child;
     end if;
   end loop;
-
-  -- (c) Every demo lead must reach the dashboard, which reads client_leads
-  --     with is_test = false. On the live project is_test is GENERATED from
-  --     the phone (amos migration 032, the founder and reseller tester
-  --     phones). Evaluate the column's own expression (or its default, on a
-  --     database where it is a plain column) against every phone this
-  --     function can give a lead, before writing anything. NULL counts as
-  --     hidden. An expression that reads any column but phone fails here too,
-  --     which is also a refusal.
-  select a.attgenerated, pg_get_expr(d.adbin, d.adrelid)
-    into v_attgen, v_expr
-    from pg_attribute a
-    left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
-   where a.attrelid = 'public.client_leads'::regclass and a.attname = 'is_test' and not a.attisdropped;
-  if not found then
-    raise exception 'refresh_demo_dash: client_leads.is_test is missing (the dashboard filters on it), refusing';
-  end if;
-  if v_expr is null then
-    raise exception 'refresh_demo_dash: client_leads.is_test has no default or generation expression (would be NULL, hidden), refusing';
-  end if;
-  execute format('select count(*) from unnest($1::text[]) as u(phone) where (%s) is distinct from false', v_expr)
-    into v_bad using v_pool || c_jordan_phone;
-  if v_bad > 0 then
-    raise exception 'refresh_demo_dash: % demo phone(s) evaluate is_test <> false under %, refusing', v_bad, v_expr;
-  end if;
 
   -- Gate signals for the zones (a business that has connected everything) and
   -- the business name. mate_name and brand are left alone.
@@ -408,7 +381,7 @@ begin
           (v_thu + time '10:30') at time zone c_tz,
           'agent', true);
 
-  -- Phones from v_pool (declared above, checked against is_test in (c)).
+  -- Phones from v_pool (declared above).
   with numbered as (
     select id, row_number() over (order by d, k, seed) as i from demo_lead where phone is null
   ),
@@ -475,8 +448,11 @@ begin
     lost_reason
   from demo_lead;
 
-  -- Recheck of (c) on the stored rows (NULL-safe): every demo lead must be
-  -- is_test = false or the dashboard hides it.
+  -- Every demo lead must reach the dashboard, which reads client_leads with
+  -- is_test = false (on the live project a column GENERATED from the phone,
+  -- amos migration 032: the founder and reseller tester phones). NULL-safe:
+  -- NULL counts as hidden. A RAISE here rolls back the whole refresh, so the
+  -- previous demo data stays in place.
   select count(*) into v_bad from public.client_leads
    where session_id = c_demo and is_test is distinct from false;
   if v_bad > 0 then

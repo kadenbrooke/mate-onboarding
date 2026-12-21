@@ -6,7 +6,7 @@
 -- with exactly the same scope (lead children only where both the lead and
 -- the child belong to the demo session). Save the output to a local file
 -- outside any repo: it holds the old ad_metrics row, which is a real
--- client's campaign. supabase/ops/0027-demo-restore.sql reads this document.
+-- client's campaign. A restore from it is manual (0027_demo_dash_refresh.RUNBOOK.md).
 --
 -- Contains no psql meta-commands, so it runs through psql-verified --file.
 with demo as (select 'b7573135-d4ec-43bb-bf33-a1d365739784'::uuid as id),

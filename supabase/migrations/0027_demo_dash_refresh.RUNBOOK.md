@@ -74,17 +74,20 @@ Deploy from clean `main` after the merge. The 5/5 crew, the hidden Needs Attenti
 
 ## Rollback and restore
 
-- **Stop only:** run `q "$M/supabase/migrations/rollback-0027_demo_dash_refresh.sql"`. This stops the hourly rebuild and drops the functions. It restores no rows.
-- **Full restore from the step 2 snapshot (a production write, founder go):**
+**Stop only (founder go):** `q "$M/supabase/migrations/rollback-0027_demo_dash_refresh.sql"`. This unschedules `demo-dash-refresh` and drops both functions. It restores no rows and does not re-create the old job.
 
-```sh
-jq -r '.cron.command' "$S"   # read it: once restored it runs daily as postgres
-q "$M/supabase/migrations/rollback-0027_demo_dash_refresh.sql"   # must run first; restore refuses otherwise
-R=$(mktemp -d)/restore.sql
-node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8").trim();if(s.includes("$snap$"))throw new Error("marker in snapshot");fs.writeFileSync(process.argv[3],fs.readFileSync(process.argv[2],"utf8").replace("__SNAPSHOT_JSON__",()=>s))' "$S" "$M/supabase/ops/0027-demo-restore.sql" "$R"
-q "$R"
-```
+**Restore (manual, by hand).** There is no executable restore script in the repo on purpose. If the old data or the old job is ever wanted back:
 
-  Before any write, the restore checks the whole snapshot. It accepts only the expected keys and the 13 tables; every row key must be a live column, every row must be in the demo session, and every lead child must point at a lead in the snapshot. Any mismatch stops it with nothing written. It then puts back every row 0027 deleted, the session fields, and the old daily job, all in one transaction. It deliberately does not restore `ad_metrics`, because the old row is a real client's campaign. If you restore the old job, the old bug comes back too: the daily date roll pushes jobs into the future.
-
-Neither the snapshot nor the restore SQL has been run anywhere yet. Running the restore against a copy first is part of the local verification still waiting on the founder.
+- **Who:** the founder, or an agent the founder names for that one restore. Each write needs the founder's go.
+- **From:** the step 2 snapshot file in `~/am5-dash-snapshots/` and nothing else.
+- **When:** only after the stop-only rollback has run, so the hourly rebuild can't overwrite the restore.
+- **How:**
+  1. Read the snapshot first. Every row must carry `session_id` = `b7573135-d4ec-43bb-bf33-a1d365739784`, and every `lead_messages`, `lead_postcall` and `client_lead_payments` row must point at a lead in the snapshot's own `client_leads`. Read `.cron.command` in full: once scheduled, it runs daily as postgres.
+  2. Write the restore SQL by hand for that snapshot. In one transaction:
+     - delete the demo session's current rows, children before leads;
+     - re-insert the snapshot rows, leads before children (leave out the generated `client_leads.is_test` column);
+     - put back `agent_enabled`, `operator_phone` and `collected` on the session;
+     - optionally `cron.schedule` the old job from `.cron`.
+  3. Have the SQL reviewed, then run it with `q` on the founder's go.
+- **Never restore `ad_metrics`:** the old row is a real client's campaign and must not go back on a public page.
+- Restoring the old job also brings back the old bug: the daily date roll pushes jobs into the future.

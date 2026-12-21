@@ -6,9 +6,10 @@
 --     last refresh left it;
 --   * it does NOT re-create the old daily job, demo-dash-date-roll, whose SQL
 --     was never committed anywhere.
--- A full restore needs the read-only snapshot taken BEFORE 0027 is applied
--- (demo-session rows + the old cron job's SQL), then
--- supabase/ops/0027-demo-restore.sql. Steps: 0027_demo_dash_refresh.RUNBOOK.md.
+-- A full restore is MANUAL, by hand, from the read-only snapshot taken
+-- BEFORE 0027 is applied (demo-session rows + the old cron job's SQL), after
+-- this file has run. There is no restore script in the repo on purpose; see
+-- 0027_demo_dash_refresh.RUNBOOK.md.
 
 do $$
 begin
