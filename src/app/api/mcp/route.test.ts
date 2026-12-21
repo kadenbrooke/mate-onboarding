@@ -183,9 +183,14 @@ const tool = async (name: string, args: Record<string, unknown> = {}) =>
   unwrap(await rpc("tools/call", { name, arguments: args }));
 const patches = () => requests.filter(request => request.method === "PATCH");
 
+// console.log lines of one structured event (refusals and request lines share stdout).
+const logLines = (event: string): string[] => vi.mocked(console.log).mock.calls
+  .map(([line]) => String(line)).filter(line => line.includes(`"event":"${event}"`));
+const refusals = () => logLines("mate_connector_refusal");
+
 function expectSafeRefusal(fields: Record<string, unknown>, ...sensitive: string[]) {
-  expect(console.log).toHaveBeenCalledTimes(1);
-  const [line] = vi.mocked(console.log).mock.calls[0];
+  expect(refusals()).toHaveLength(1);
+  const [line] = refusals();
   expect(JSON.parse(line)).toMatchObject({ event: "mate_connector_refusal", ...fields });
   for (const value of sensitive) expect(line).not.toContain(value);
 }
@@ -194,8 +199,7 @@ describe("Mate MCP endpoint", () => {
   it("challenges unauthenticated requests and advertises the pinned project issuer", async () => {
     const response = await rpc("tools/list", {}, null);
     expect(response.status).toBe(401);
-    expect(console.log).toHaveBeenCalledTimes(1);
-    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"branch":"missing_bearer"'));
+    expect(refusals()).toEqual([expect.stringContaining('"branch":"missing_bearer"')]);
     expect(response.headers.get("WWW-Authenticate")).toBe(`Bearer resource_metadata="${MATE}/.well-known/oauth-protected-resource"`);
     expect(await metadata(new Request("https://fake-host.example/")).json()).toMatchObject({
       resource: MATE + "/api/mcp", authorization_servers: [ISSUER],
@@ -267,7 +271,7 @@ describe("Mate MCP endpoint", () => {
 
   it("accepts a signed OAuth access token with an authenticated audience array", async () => {
     expect((await rpc("tools/list", {}, signedToken({ aud: ["authenticated"], aal: "aal1" }))).status).toBe(200);
-    expect(console.log).not.toHaveBeenCalled();
+    expect(refusals()).toEqual([]);
   });
 
   it.each([
@@ -279,8 +283,8 @@ describe("Mate MCP endpoint", () => {
   ])("logs %s for a rejected access token", async (branch, claims) => {
     const token = signedToken(claims);
     expect((await rpc("tools/list", {}, token)).status).toBe(401);
-    expect(console.log).toHaveBeenCalledTimes(1);
-    const [line] = vi.mocked(console.log).mock.calls[0];
+    expect(refusals()).toHaveLength(1);
+    const [line] = refusals();
     expect(JSON.parse(line)).toMatchObject({ event: "mate_connector_refusal", stage: "verify_bearer", branch });
     for (const value of [token, USER, CLIENT, UNTRUSTED_CLIENT, ...Object.values(claims)]) {
       if (typeof value === "string") expect(line).not.toContain(value);
@@ -357,7 +361,12 @@ describe("Mate MCP endpoint", () => {
     // ("There was a problem displaying content"), so no domain at all.
     for (const entry of list.tools as { _meta: Record<string, unknown> & { ui: { resourceUri: string } } }[]) {
       const uri = entry._meta.ui.resourceUri;
-      expect(entry._meta).toMatchObject({ ui: { resourceUri: uri, visibility: ["model", "app"] }, "ui/resourceUri": uri });
+      // Exactly the tool shape of the AMOS demo and Swingin clock connectors,
+      // whose screens render in Claude: no outputSchema, oauth2 with no scopes key.
+      expect(Object.keys(entry).sort()).toEqual(["_meta", "annotations", "description", "inputSchema", "name", "title"]);
+      expect(entry._meta).toEqual({
+        ui: { resourceUri: uri, visibility: ["model", "app"] }, securitySchemes: [{ type: "oauth2" }], "ui/resourceUri": uri,
+      });
       const listed = resources.resources.find((resource: { uri: string }) => resource.uri === uri);
       expect(listed).toMatchObject({ mimeType: "text/html;profile=mcp-app", _meta: { ui: { prefersBorder: false } } });
       expect(listed._meta).toEqual({ ui: { prefersBorder: false } });
@@ -465,5 +474,261 @@ describe("Mate MCP endpoint", () => {
     expect(GET().status).toBe(405);
     expect(DELETE().status).toBe(405);
     expect(await unwrap(await rpc("subscriptions/listen"))).toMatchObject({ code: -32601 });
+  });
+});
+
+describe("Mate MCP request log", () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+  const requestLines = () => logLines("mate_connector_request").map(line => JSON.parse(line));
+
+  it("logs one safe line per request with what the host asked for and got", async () => {
+    const token = signedToken();
+    await unwrap(await rpc("initialize", {
+      protocolVersion: "2025-11-25",
+      clientInfo: { name: "claude-ai", version: "0.1.0" },
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
+    }, token));
+    await unwrap(await rpc("tools/list", {}, token));
+    await unwrap(await rpc("resources/read", { uri: "ui://mate-leads/pipeline.html" }, token));
+    await unwrap(await rpc("tools/call", { name: "pipeline", arguments: { stage: "open" } }, token));
+    await unwrap(await rpc("tools/call", { name: "lead_conversation", arguments: { leadId: FOREIGN_LEAD } }, token));
+    await settle();
+
+    const lines = requestLines();
+    expect(lines).toEqual([
+      {
+        event: "mate_connector_request", method: "initialize", protocolHeader: "2025-11-25",
+        clientName: "claude-ai", clientVersion: "0.1.0", requestedProtocol: "2025-11-25",
+        uiExtension: true, uiMimeTypes: ["text/html;profile=mcp-app"],
+        status: 200, durationMs: expect.any(Number), bytes: expect.any(Number), negotiatedProtocol: "2025-11-25",
+      },
+      expect.objectContaining({ method: "tools/list", status: 200, items: 6 }),
+      expect.objectContaining({
+        method: "resources/read", uri: "ui://mate-leads/pipeline.html", status: 200,
+        contents: 1, mimeType: "text/html;profile=mcp-app", uiMetaKeys: ["prefersBorder"],
+      }),
+      expect.objectContaining({ method: "tools/call", tool: "pipeline", status: 200, toolError: false }),
+      expect.objectContaining({ method: "tools/call", tool: "lead_conversation", status: 200, toolError: true }),
+    ]);
+    for (const line of lines) {
+      expect(line.bytes).toBeGreaterThan(0);
+      expect(line.durationMs).toBeGreaterThanOrEqual(0);
+    }
+    const raw = logLines("mate_connector_request").join("\n");
+    for (const secret of [token, USER, CLIENT, A, LEAD, FOREIGN_LEAD, "Sample lead", "Sample City", '"stage"', "arguments"]) {
+      expect(raw).not.toContain(secret);
+    }
+  });
+
+  it("logs refused requests with their status and no identity", async () => {
+    await rpc("tools/list", {}, null);
+    const foreign = signedToken({ sub: OTHER });
+    await rpc("tools/call", { name: "pipeline", arguments: {} }, foreign);
+    await settle();
+    expect(requestLines()).toEqual([
+      expect.objectContaining({ method: "tools/list", status: 401 }),
+      expect.objectContaining({ method: "tools/call", tool: "pipeline", status: 403 }),
+    ]);
+    const raw = logLines("mate_connector_request").join("\n");
+    for (const secret of [foreign, OTHER, CLIENT, A]) expect(raw).not.toContain(secret);
+  });
+
+  it("replaces any caller-chosen text it does not recognize", async () => {
+    await rpc("tools/call", { name: "pipeline <img src=x> " + LEAD, arguments: { leadId: LEAD } });
+    await rpc("resources/read", { uri: "ui://mate-leads/pipeline.html?lead=" + LEAD });
+    await rpc("initialize", {
+      protocolVersion: "Sample lead", clientInfo: { name: "x".repeat(200), version: LEAD + " note" },
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html; " + LEAD] } } },
+    });
+    await POST(new Request(MATE + "/api/mcp", {
+      method: "POST", body: "not json " + LEAD,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + signedToken() },
+    }));
+    await settle();
+    const lines = requestLines();
+    expect(lines.map(line => line.tool ?? line.uri ?? line.clientName ?? line.method)).toEqual([
+      "[other]", "[other]", "[other]", "[unparsed]",
+    ]);
+    expect(lines[2]).toMatchObject({ requestedProtocol: "[other]", clientVersion: "[other]", uiMimeTypes: ["[other]"] });
+    expect(logLines("mate_connector_request").join("\n")).not.toContain(LEAD);
+  });
+
+  it("logs a batch as one line per message", async () => {
+    await POST(new Request(MATE + "/api/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-11-25", Authorization: "Bearer " + signedToken(),
+      },
+      body: JSON.stringify([
+        { jsonrpc: "2.0", method: "notifications/initialized" },
+        { jsonrpc: "2.0", id: 7, method: "subscriptions/listen", params: {} },
+      ]),
+    }));
+    await settle();
+    expect(requestLines().map(line => line.method)).toEqual(["notifications/initialized", "subscriptions/listen"]);
+  });
+});
+
+describe("Mate screens behind the official MCP Apps host", () => {
+  // The real MCP client (@modelcontextprotocol/client) talks to this route,
+  // and the real host bridge (@modelcontextprotocol/ext-apps AppBridge, pinned)
+  // runs each screen through the current spec's handshake in a DOM: the same
+  // code path the reference basic-host uses, minus the browser iframe.
+  type HostWindow = {
+    document: Document;
+    postMessage: (message: unknown) => void;
+    dispatchEvent: (event: unknown) => boolean;
+    MessageEvent: new (type: string, init: { data: unknown; source: unknown }) => unknown;
+    close: () => void;
+  };
+
+  async function connectClient() {
+    const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
+    const client = new Client({ name: "reference-host", version: "1.0.0" }, {
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
+    } as never);
+    const transport = new StreamableHTTPClientTransport(new URL(MATE + "/api/mcp"), {
+      fetch: (url, init) => POST(new Request(url, init)),
+      requestInit: { headers: { Authorization: "Bearer " + signedToken() } },
+    });
+    await client.connect(transport);
+    return client;
+  }
+
+  async function mountWithHost(
+    client: Awaited<ReturnType<typeof connectClient>>, html: string, toolInput: Record<string, unknown>, result: unknown,
+  ) {
+    // @ts-expect-error -- jsdom ships no type declarations; the members used are typed above.
+    const { JSDOM, VirtualConsole } = await import("jsdom");
+    const { AppBridge } = await import("@modelcontextprotocol/ext-apps/app-bridge");
+    const errors: string[] = [];
+    const traffic: string[] = [];
+    let win: HostWindow | null = null;
+    const transport = {
+      onmessage: undefined as ((message: never) => void) | undefined,
+      onclose: undefined as (() => void) | undefined,
+      onerror: undefined as ((error: Error) => void) | undefined,
+      async start() {},
+      async close() { transport.onclose?.(); },
+      async send(message: { method?: string; id?: unknown }) {
+        traffic.push("host->view " + (message.method ?? "response"));
+        win!.dispatchEvent(new win!.MessageEvent("message", { data: message, source: win }));
+      },
+    };
+    const bridge = new AppBridge(client as never, { name: "reference-host", version: "1.0.0" },
+      { serverTools: {}, logging: {}, updateModelContext: { text: {} } },
+      { hostContext: { theme: "light", displayMode: "inline", availableDisplayModes: ["inline"], platform: "web" } });
+    bridge.onerror = error => errors.push("bridge: " + error.message);
+    bridge.onupdatemodelcontext = async () => ({});
+    const sizes: { width?: number; height?: number }[] = [];
+    bridge.onsizechange = size => { sizes.push(size); };
+    const initialized = new Promise<void>(resolve => {
+      bridge.oninitialized = async () => {
+        await bridge.sendToolInput({ arguments: toolInput });
+        await bridge.sendToolResult(result as never);
+        resolve();
+      };
+    });
+    await bridge.connect(transport as never);
+    const virtualConsole = new VirtualConsole();
+    for (const level of ["error", "warn"]) virtualConsole.on(level, (...args: unknown[]) => errors.push(`console.${level}: ${args.join(" ")}`));
+    virtualConsole.on("jsdomError", (error: Error) => errors.push(`uncaught: ${error.message}`));
+    const dom = new JSDOM(html, {
+      runScripts: "dangerously", pretendToBeVisual: true, virtualConsole,
+      beforeParse(view: HostWindow) {
+        view.postMessage = message => {
+          traffic.push("view->host " + ((message as { method?: string }).method ?? "response"));
+          setTimeout(() => transport.onmessage?.(message as never), 0);
+        };
+      },
+    });
+    win = dom.window as HostWindow;
+    await initialized;
+    const flush = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
+    await flush();
+    const root = () => win!.document.getElementById("root")!;
+    return {
+      errors, traffic, sizes, flush,
+      text: () => root().textContent!.replace(/\s+/g, " ").trim(),
+      click: async (selector: string) => { root().querySelector<HTMLElement>(selector)!.click(); await flush(); },
+      close: async () => { await bridge.close(); win!.close(); },
+    };
+  }
+
+  it("lists, reads and renders every screen through the spec handshake with no errors", async () => {
+    tables.client_leads.push(
+      { ...tables.client_leads[0], id: "22222222-0000-4000-8000-000000000011", name: null, service: null, city: null },
+      { ...tables.client_leads[0], id: "22222222-0000-4000-8000-000000000012", name: "", status: "booked" },
+    );
+    const { getToolUiResourceUri, McpUiToolMetaSchema, McpUiResourceMetaSchema, RESOURCE_MIME_TYPE } =
+      await import("@modelcontextprotocol/ext-apps/app-bridge");
+    const client = await connectClient();
+    try {
+      const { tools } = await client.listTools();
+      const args: Record<string, Record<string, unknown>> = {
+        lead_conversation: { leadId: LEAD }, move_lead_stage: { leadId: LEAD, stage: "booked" },
+      };
+      const expected: Record<string, string> = {
+        pipeline: "Unnamed lead", hot_leads: "Sample lead", lead_conversation: "Sample message",
+        appointments: "No appointments", recent_activity: "Sample event", move_lead_stage: "Confirm move to Booked",
+      };
+      expect(tools.map(entry => entry.name)).toEqual(Object.keys(expected));
+      for (const entry of tools) {
+        expect(McpUiToolMetaSchema.safeParse(entry._meta?.ui).success).toBe(true);
+        const uri = getToolUiResourceUri(entry)!;
+        const { contents } = await client.readResource({ uri });
+        const [screen] = contents as unknown as { mimeType: string; text: string; _meta: { ui: unknown } }[];
+        expect(screen.mimeType).toBe(RESOURCE_MIME_TYPE);
+        expect(McpUiResourceMetaSchema.safeParse(screen._meta.ui).success).toBe(true);
+        const result = await client.callTool({ name: entry.name, arguments: args[entry.name] ?? {} });
+        expect(result.isError, entry.name).toBeFalsy();
+
+        const view = await mountWithHost(client, screen.text, args[entry.name] ?? {}, result);
+        try {
+          expect(view.errors, entry.name).toEqual([]);
+          expect(view.text(), entry.name).toContain(expected[entry.name]);
+          expect(view.traffic.slice(0, 4)).toEqual([
+            "view->host ui/initialize", "host->view response", "view->host ui/notifications/initialized",
+            "host->view ui/notifications/tool-input",
+          ]);
+          expect(view.traffic).toContain("host->view ui/notifications/tool-result");
+        } finally {
+          await view.close();
+        }
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("forwards a screen's tool call to Mate through the host and renders the answer", async () => {
+    const client = await connectClient();
+    try {
+      const { tools } = await client.listTools();
+      const pipeline = tools.find(entry => entry.name === "pipeline")!;
+      const { contents } = await client.readResource({ uri: (pipeline._meta!.ui as { resourceUri: string }).resourceUri });
+      const result = await client.callTool({ name: "pipeline", arguments: {} });
+      const view = await mountWithHost(client, (contents[0] as { text: string }).text, {}, result);
+      try {
+        await view.click('[data-action="thread"]');
+        expect(view.errors).toEqual([]);
+        expect(view.traffic).toContain("view->host tools/call");
+        expect(view.text()).toContain("Sample message");
+      } finally {
+        await view.close();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("shows a result that breaks its output shape as an error, not a broken screen", async () => {
+    tables.client_lead_scores = [{ session_id: A, lead_id: LEAD, score: "64" as unknown as number }];
+    const result = await tool("hot_leads");
+    expect(result).toEqual({
+      isError: true, content: [{ type: "text", text: "Mate returned something this screen cannot show. Try again." }],
+      structuredContent: { error: "Mate returned something this screen cannot show. Try again." },
+    });
   });
 });

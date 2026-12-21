@@ -34,6 +34,8 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
+    "@modelcontextprotocol/client": "2.0.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.0",
@@ -49,5 +51,19 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^2"
+  },
+  "overrides": {
+    "@modelcontextprotocol/ext-apps": {
+      "zod": "$zod",
+      "@modelcontextprotocol/client": {
+        "zod": "4.6.7"
+      },
+      "@modelcontextprotocol/core": {
+        "zod": "4.6.7"
+      },
+      "@modelcontextprotocol/server": {
+        "zod": "4.6.7"
+      }
+    }
   }
 }
