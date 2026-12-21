@@ -2,20 +2,35 @@
 // in Claude shows exactly what the host asked for and what it got back.
 //
 // Never logged: arguments, tool results, user or OAuth client ids, tokens,
-// lead data. Every string that comes from the request is either checked
-// against a fixed pattern or replaced with "[other]", so a caller cannot
-// write free text into the log.
+// lead data. Every string field is either one of a fixed list of known values
+// or "[other]", so a caller cannot write anything of its own into the log.
+// The only free-form values are numbers and booleans this server computes,
+// a version made of digits and dots, and dates (YYYY-MM-DD).
+
+import { screens } from "./screens";
+import { CONNECTOR_TOOL_NAMES } from "./tools";
 
 export const REQUEST_EVENT = "mate_connector_request";
+export const OTHER = "[other]";
 
-const METHOD = /^[a-z][a-z0-9_/-]{0,63}$/i;
-const TOOL = /^[a-z][a-z0-9_]{0,63}$/;
-const SCREEN_URI = /^ui:\/\/mate-leads\/[a-z][a-z0-9-]{0,39}\.html$/;
+const METHODS: ReadonlySet<string> = new Set([
+  "initialize", "notifications/initialized", "notifications/cancelled", "notifications/progress",
+  "notifications/roots/list_changed", "ping", "tools/list", "tools/call", "resources/list",
+  "resources/templates/list", "resources/read", "resources/subscribe", "resources/unsubscribe",
+  "prompts/list", "prompts/get", "completion/complete", "logging/setLevel", "subscriptions/listen",
+]);
+const TOOLS: ReadonlySet<string> = new Set(CONNECTOR_TOOL_NAMES);
+const SCREEN_URIS: ReadonlySet<string> = new Set(Object.values(screens).map(screen => screen.uri));
+// clientInfo.name values of the chat apps J&C may connect from. Anything else
+// (including a name a caller made up) is logged as "[other]".
+const CLIENT_NAMES: ReadonlySet<string> = new Set([
+  "claude-ai", "Claude", "claude", "claude-code", "Anthropic/ClaudeAI",
+  "openai-mcp", "ChatGPT", "chatgpt", "OpenAI",
+]);
+const MIME_TYPES: ReadonlySet<string> = new Set(["text/html;profile=mcp-app"]);
+const UI_META_KEYS: ReadonlySet<string> = new Set(["prefersBorder", "domain", "csp", "permissions"]);
 const PROTOCOL = /^\d{4}-\d{2}-\d{2}$/;
-const CLIENT_NAME = /^[A-Za-z][\w.@/-]{0,39}$/;
-const VERSION = /^\d{1,4}(\.\d{1,6}){0,3}([-+][0-9A-Za-z.]{1,16})?$/;
-const MIME = /^[\w.+-]{1,40}\/[\w.+-]{1,40}(;[\w.+-]{1,40}=[\w.+-]{1,40})?$/;
-const META_KEY = /^[a-zA-Z][\w-]{0,39}$/;
+const VERSION = /^[\d.]{1,20}$/;
 const UI_EXTENSION = "io.modelcontextprotocol/ui";
 
 type Json = Record<string, unknown>;
@@ -34,22 +49,24 @@ type RequestFields = {
 
 const record = (value: unknown): Json =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Json : {};
-const checked = (value: unknown, pattern: RegExp) =>
-  typeof value === "string" && pattern.test(value) ? value : "[other]";
+const known = (value: unknown, allowed: ReadonlySet<string>) =>
+  typeof value === "string" && allowed.has(value) ? value : OTHER;
+const shaped = (value: unknown, pattern: RegExp) =>
+  typeof value === "string" && pattern.test(value) ? value : OTHER;
 
 function requestFields(message: Json): RequestFields {
   const params = record(message.params);
-  const fields: RequestFields = { id: message.id, method: checked(message.method, METHOD) };
-  if (message.method === "tools/call") fields.tool = checked(params.name, TOOL);
-  if (message.method === "resources/read") fields.uri = checked(params.uri, SCREEN_URI);
+  const fields: RequestFields = { id: message.id, method: known(message.method, METHODS) };
+  if (message.method === "tools/call") fields.tool = known(params.name, TOOLS);
+  if (message.method === "resources/read") fields.uri = known(params.uri, SCREEN_URIS);
   if (message.method === "initialize") {
     const client = record(params.clientInfo);
     const ui = record(record(record(params.capabilities).extensions)[UI_EXTENSION]);
-    fields.clientName = checked(client.name, CLIENT_NAME);
-    fields.clientVersion = checked(client.version, VERSION);
-    fields.requestedProtocol = checked(params.protocolVersion, PROTOCOL);
+    fields.clientName = known(client.name, CLIENT_NAMES);
+    fields.clientVersion = shaped(client.version, VERSION);
+    fields.requestedProtocol = shaped(params.protocolVersion, PROTOCOL);
     fields.uiExtension = UI_EXTENSION in record(record(params.capabilities).extensions);
-    if (Array.isArray(ui.mimeTypes)) fields.uiMimeTypes = ui.mimeTypes.slice(0, 5).map(type => checked(type, MIME));
+    if (Array.isArray(ui.mimeTypes)) fields.uiMimeTypes = [...new Set(ui.mimeTypes.map(type => known(type, MIME_TYPES)))].sort();
   }
   return fields;
 }
@@ -59,8 +76,9 @@ export async function readRpcRequests(request: Request): Promise<RequestFields[]
   const body: unknown = await request.clone().json().catch(() => null);
   const messages = (Array.isArray(body) ? body : [body]).map(record).filter(message => "method" in message);
   const header = request.headers.get("mcp-protocol-version");
-  const protocolHeader = header === null ? {} : { protocolHeader: checked(header, PROTOCOL) };
-  return (messages.length ? messages.slice(0, 20).map(requestFields) : [{ method: "[unparsed]" }])
+  const protocolHeader = header === null ? {} : { protocolHeader: shaped(header, PROTOCOL) };
+  // Every message of a batch gets its own line.
+  return (messages.length ? messages.map(requestFields) : [{ method: "[unparsed]" }])
     .map(fields => ({ ...fields, ...protocolHeader }));
 }
 
@@ -79,17 +97,17 @@ function responseMessages(text: string, contentType: string | null): Json[] {
 function responseFields(fields: RequestFields, reply: Json | undefined): Json {
   if (!reply) return {};
   const error = record(reply.error);
-  if (typeof error.code === "number") return { rpcError: error.code };
+  if (Number.isInteger(error.code)) return { rpcError: error.code };
   const result = record(reply.result);
   if (fields.method === "tools/call") return { toolError: result.isError === true };
-  if (fields.method === "initialize") return { negotiatedProtocol: checked(result.protocolVersion, PROTOCOL) };
+  if (fields.method === "initialize") return { negotiatedProtocol: shaped(result.protocolVersion, PROTOCOL) };
   if (fields.method === "resources/read") {
     const contents = Array.isArray(result.contents) ? result.contents.map(record) : [];
     const first = contents[0] ?? {};
     return {
       contents: contents.length,
-      mimeType: checked(first.mimeType, MIME),
-      uiMetaKeys: Object.keys(record(record(first._meta).ui)).map(key => checked(key, META_KEY)).sort(),
+      mimeType: known(first.mimeType, MIME_TYPES),
+      uiMetaKeys: [...new Set(Object.keys(record(record(first._meta).ui)).map(key => known(key, UI_META_KEYS)))].sort(),
     };
   }
   if (fields.method === "tools/list" || fields.method === "resources/list") {

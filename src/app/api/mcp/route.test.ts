@@ -6,6 +6,7 @@ import { proxy } from "@/proxy";
 import { getBearerAuthClient } from "@/lib/supabase/service";
 import { GET as scopedMetadata } from "../../.well-known/oauth-protected-resource/api/mcp/route";
 import { GET as metadata } from "../../.well-known/oauth-protected-resource/route";
+import { CONNECTOR_TOOL_NAMES } from "@/lib/connector/tools";
 import { DELETE, GET, POST } from "./route";
 
 const ISSUER = "https://fake-auth.example/auth/v1";
@@ -349,6 +350,7 @@ describe("Mate MCP endpoint", () => {
 
   it("lists only the six intended tools and every successful tool returns text and structured content", async () => {
     const names = ["pipeline", "hot_leads", "lead_conversation", "appointments", "recent_activity", "move_lead_stage"];
+    expect(CONNECTOR_TOOL_NAMES).toEqual(names);
     const list = await unwrap(await rpc("tools/list"));
     expect(list.tools.map((entry: { name: string }) => entry.name)).toEqual(names);
     expect(list.tools.filter((entry: { annotations: { readOnlyHint: boolean } }) => !entry.annotations.readOnlyHint)
@@ -533,40 +535,77 @@ describe("Mate MCP request log", () => {
     for (const secret of [foreign, OTHER, CLIENT, A]) expect(raw).not.toContain(secret);
   });
 
-  it("replaces any caller-chosen text it does not recognize", async () => {
-    await rpc("tools/call", { name: "pipeline <img src=x> " + LEAD, arguments: { leadId: LEAD } });
-    await rpc("resources/read", { uri: "ui://mate-leads/pipeline.html?lead=" + LEAD });
+  const hostile = [
+    "owner@example.com", LEAD, "a" + LEAD, "pipeline\n{\"event\":\"mate_connector_request\",\"forged\":true}",
+  ];
+
+  it.each(hostile)("logs caller text %j as [other] in every field", async value => {
+    const token = signedToken();
+    await rpc(value, {}, token);
+    await rpc("tools/call", { name: value, arguments: { leadId: LEAD } }, token);
+    await rpc("resources/read", { uri: value }, token);
+    await rpc("resources/read", { uri: "ui://mate-leads/pipeline.html?" + value }, token);
     await rpc("initialize", {
-      protocolVersion: "Sample lead", clientInfo: { name: "x".repeat(200), version: LEAD + " note" },
-      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html; " + LEAD] } } },
-    });
+      protocolVersion: value, clientInfo: { name: value, version: value },
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [value] } } },
+    }, token);
+    await settle();
+    const lines = requestLines();
+    expect(lines.map(line => [line.method, line.tool ?? line.uri ?? line.clientName ?? null])).toEqual([
+      ["[other]", null], ["tools/call", "[other]"], ["resources/read", "[other]"], ["resources/read", "[other]"],
+      ["initialize", "[other]"],
+    ]);
+    expect(lines[4]).toMatchObject({ requestedProtocol: "[other]", clientVersion: "[other]", uiMimeTypes: ["[other]"] });
+    const raw = logLines("mate_connector_request");
+    expect(raw).toHaveLength(5);
+    for (const line of raw) {
+      expect(line).not.toContain("example.com");
+      expect(line).not.toContain(LEAD);
+      expect(line).not.toContain("forged");
+      expect(line).not.toMatch(/\n/);
+    }
+  });
+
+  it("logs only known client names and digit-and-dot versions", async () => {
+    await rpc("initialize", { protocolVersion: "2025-11-25", clientInfo: { name: "openai-mcp", version: "1.0.0" }, capabilities: {} });
+    await rpc("initialize", { protocolVersion: "2025-11-25", clientInfo: { name: "claude-ai", version: "1.0.0-beta" }, capabilities: {} });
+    await rpc("initialize", { protocolVersion: "2025-11-25", clientInfo: { name: "claude-ai", version: "1".repeat(21) }, capabilities: {} });
+    await settle();
+    expect(requestLines().map(line => [line.clientName, line.clientVersion, line.uiExtension])).toEqual([
+      ["openai-mcp", "1.0.0", false], ["claude-ai", "[other]", false], ["claude-ai", "[other]", false],
+    ]);
+  });
+
+  it("logs unparsable bodies once, with no body text", async () => {
     await POST(new Request(MATE + "/api/mcp", {
       method: "POST", body: "not json " + LEAD,
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + signedToken() },
     }));
     await settle();
-    const lines = requestLines();
-    expect(lines.map(line => line.tool ?? line.uri ?? line.clientName ?? line.method)).toEqual([
-      "[other]", "[other]", "[other]", "[unparsed]",
-    ]);
-    expect(lines[2]).toMatchObject({ requestedProtocol: "[other]", clientVersion: "[other]", uiMimeTypes: ["[other]"] });
+    expect(requestLines()).toEqual([expect.objectContaining({ method: "[unparsed]" })]);
     expect(logLines("mate_connector_request").join("\n")).not.toContain(LEAD);
   });
 
-  it("logs a batch as one line per message", async () => {
-    await POST(new Request(MATE + "/api/mcp", {
+  it("logs every message of a 25-message batch", async () => {
+    const batch = Array.from({ length: 25 }, (_, i) => i % 5 === 4
+      ? { jsonrpc: "2.0", id: i, method: "resources/read", params: { uri: "ui://mate-leads/pipeline.html" } }
+      : { jsonrpc: "2.0", id: i, method: "tools/call", params: { name: i % 2 ? "hot_leads" : LEAD, arguments: {} } });
+    const response = await POST(new Request(MATE + "/api/mcp", {
       method: "POST",
       headers: {
         "Content-Type": "application/json", Accept: "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-11-25", Authorization: "Bearer " + signedToken(),
       },
-      body: JSON.stringify([
-        { jsonrpc: "2.0", method: "notifications/initialized" },
-        { jsonrpc: "2.0", id: 7, method: "subscriptions/listen", params: {} },
-      ]),
+      body: JSON.stringify(batch),
     }));
+    await response.text();
     await settle();
-    expect(requestLines().map(line => line.method)).toEqual(["notifications/initialized", "subscriptions/listen"]);
+    const lines = requestLines();
+    expect(lines).toHaveLength(25);
+    expect(lines.map(line => line.tool ?? line.uri)).toEqual(batch.map(message => message.method === "resources/read"
+      ? "ui://mate-leads/pipeline.html" : message.params.name === LEAD ? "[other]" : "hot_leads"));
+    expect(lines.every(line => line.status === response.status)).toBe(true);
+    expect(logLines("mate_connector_request").join("\n")).not.toContain(LEAD);
   });
 });
 
