@@ -29,7 +29,8 @@ vi.mock("@/lib/connector/access", async importOriginal => ({
   trustedOAuthClient: mocks.client,
 }));
 
-const ID = "11111111-0000-4000-8000-000000000001";
+const ID = "mzxw6ytboi2dcmrtgq2tmnzyhe4tambq";
+const SESSION = "11111111-0000-4000-8000-000000000001";
 const USER = "11111111-0000-4000-8000-000000000002";
 const CLIENT = "11111111-0000-4000-8000-000000000003";
 const EMAIL = "synthetic@example.test";
@@ -45,7 +46,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   mocks.getUser.mockResolvedValue({ data: { user: { id: USER, email: EMAIL } }, error: null });
   mocks.getDetails.mockResolvedValue({ data: DETAILS, error: null });
-  mocks.tenant.mockResolvedValue({ value: { userId: USER, sessionId: ID } });
+  mocks.tenant.mockResolvedValue({ value: { userId: USER, sessionId: SESSION } });
   mocks.client.mockResolvedValue({ value: true });
 });
 
@@ -54,13 +55,14 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const page = (params = { authorization_id: ID }) => ConsentPage({ searchParams: Promise.resolve(params) });
+const page = (params: { authorization_id: string | string[]; failed?: string } = { authorization_id: ID }) =>
+  ConsentPage({ searchParams: Promise.resolve(params) });
 
 function expectRefusal(fields: Record<string, unknown>) {
   expect(console.log).toHaveBeenCalledTimes(1);
   const [line] = vi.mocked(console.log).mock.calls[0];
   expect(JSON.parse(line)).toMatchObject({ event: "mate_connector_refusal", ...fields });
-  for (const value of [ID, USER, CLIENT, EMAIL, CALLBACK, SENSITIVE]) expect(line).not.toContain(value);
+  for (const value of [ID, SESSION, USER, CLIENT, EMAIL, CALLBACK, SENSITIVE]) expect(line).not.toContain(value);
 }
 
 async function allow(pageElement: ReactElement<{ children: React.ReactNode }>) {
@@ -73,6 +75,32 @@ async function allow(pageElement: ReactElement<{ children: React.ReactNode }>) {
   data.set("decision", "approve");
   return form!.props.action(data);
 }
+
+it("sends signed-out users to login with the consent request as next", async () => {
+  mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+  const next = `/oauth/consent?authorization_id=${ID}`;
+  await expect(page()).rejects.toThrow(new Error(`/login?next=${encodeURIComponent(next)}`));
+  expect(mocks.getDetails).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["a row UUID", SESSION],
+  ["a short value", ID.slice(1)],
+  ["an over-long value", ID + "a"],
+  ["uppercase", ID.toUpperCase()],
+  ["a digit outside Base32", "0" + ID.slice(1)],
+  ["a slash", "/" + ID.slice(1)],
+  ["a question mark", "?" + ID.slice(1)],
+  ["a hash", "#" + ID.slice(1)],
+  ["a percent sign", "%" + ID.slice(1)],
+  ["a dot", "." + ID.slice(1)],
+  ["a space", " " + ID.slice(1)],
+  ["a trailing newline", ID + "\n"],
+  ["repeated query parameters", [ID, ID]],
+])("refuses %s as an invalid authorization ID", async (_, authorization_id) => {
+  expect(renderToStaticMarkup(await page({ authorization_id }))).toContain("Reason: invalid_authorization_id");
+  expect(mocks.getUser).not.toHaveBeenCalled();
+});
 
 it("shows the Supabase details refusal code and emits one safe log line", async () => {
   mocks.getDetails.mockResolvedValue({ data: null, error: NOT_FOUND });
@@ -92,7 +120,7 @@ it.each([
 });
 
 it("refuses a different user and reports only response keys", async () => {
-  mocks.getDetails.mockResolvedValue({ data: { ...DETAILS, user: { id: ID, email: EMAIL } }, error: null });
+  mocks.getDetails.mockResolvedValue({ data: { ...DETAILS, user: { id: SESSION, email: EMAIL } }, error: null });
   expect(renderToStaticMarkup(await page())).toContain("Reason: details_user_mismatch");
   expectRefusal({
     stage: "consent", branch: "details_user_mismatch",
@@ -108,6 +136,17 @@ it("follows a trusted auto-approval callback", async () => {
   expect(mocks.approve).not.toHaveBeenCalled();
 });
 
+it("looks up the request and approves it with the same authorization ID", async () => {
+  const callback = CALLBACK + "?code=" + SENSITIVE;
+  mocks.approve.mockResolvedValue({ data: { redirect_url: callback }, error: null });
+  const consent = await page();
+  expect(renderToStaticMarkup(consent)).toContain("Connect Mate Leads");
+  expect(mocks.getDetails).toHaveBeenCalledWith(ID);
+  await expect(allow(consent)).rejects.toThrow(new Error(callback));
+  expect(mocks.getDetails).toHaveBeenNthCalledWith(2, ID);
+  expect(mocks.approve).toHaveBeenCalledWith(ID, { skipBrowserRedirect: true });
+});
+
 it("keeps the approval refusal reason across the redirect and redacts upstream text", async () => {
   const consent = await page();
   mocks.approve.mockResolvedValue({
@@ -115,11 +154,15 @@ it("keeps the approval refusal reason across the redirect and redacts upstream t
     error: { ...NOT_FOUND, message: `upstream echoed ${ID} ${EMAIL} ${SENSITIVE}` },
   });
   const reason = "decision_error/oauth_authorization_not_found";
-  await expect(allow(consent)).rejects.toThrow(`failed=${encodeURIComponent(reason)}`);
+  const expected = `/oauth/consent?authorization_id=${ID}&failed=${encodeURIComponent(reason)}`;
+  await expect(allow(consent)).rejects.toThrow(new Error(expected));
   expect(mocks.approve).toHaveBeenCalledWith(ID, { skipBrowserRedirect: true });
-  expect(renderToStaticMarkup(await ConsentPage({
-    searchParams: Promise.resolve({ authorization_id: ID, failed: reason }),
-  }))).toContain("Reason: " + reason);
+  const params = new URL(expected, "https://mate.example").searchParams;
+  const html = renderToStaticMarkup(await page({
+    authorization_id: params.get("authorization_id")!, failed: params.get("failed")!,
+  }));
+  expect(html).toContain("Reason: " + reason);
+  expect(html).toContain("Switch Mate account");
   expectRefusal({
     stage: "approve", branch: "decision_error", code: NOT_FOUND.code, status: 404,
     message: "[redacted]", responseKeys: [],
