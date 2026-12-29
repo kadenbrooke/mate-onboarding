@@ -31,19 +31,22 @@
 // single atomic dedupe point shared by transcribe, Record action, and now hangup.
 // The initial call webhook still sends nothing. No new migration: the claim reuses
 // demo_counter_bump('text_sent', CallSid, cap=1).
-import { adminClient, findReadyByPhone } from "../_shared/db.ts"
+import { adminClient, findReadyByPhone, upsertConversation } from "../_shared/db.ts"
 import { toE164 } from "../_shared/normalize.ts"
 import { authenticateWebhook } from "../_shared/webhook-auth.ts"
 import {
   hangupCatchallDelaySeconds,
   parseCallbackFields,
   runHangupCatchall,
+  sendGuarded,
 } from "../_shared/voicemail.ts"
 
 // Same token as the voice webhook + Record action callback (shared voice trust
 // domain). Telnyx TeXML StatusCallback posts don't reliably Ed25519-sign, so this
 // ?k= token is the primary auth; it fails CLOSED when unset in prod.
 const VOICE_TOKEN_ENV = "DEMO_VOICE_TOKEN"
+
+const BUSINESS = "fr_demo"
 
 const DEFAULT_GREETING = "Sorry we missed you. What can we help you with?"
 
@@ -80,13 +83,27 @@ export async function handleCallEnded(
 
   // Deferred claim-at-fire: waits past the referencing/no-VM paths, then claims. If
   // another path already claimed, no-op; else send the generic (true early hangup).
-  await runHangupCatchall(supabase, {
-    callId: f.callId,
-    caller,
-    hasReadySession: true,
-    greeting,
-    delaySeconds: hangupCatchallDelaySeconds(),
-  })
+  await runHangupCatchall(
+    supabase,
+    {
+      callId: f.callId,
+      caller,
+      hasReadySession: true,
+      greeting,
+      delaySeconds: hangupCatchallDelaySeconds(),
+    },
+    {
+      // Seed the SMS thread so a reply continues from this text (parity with the
+      // other text-back paths). The sender's reply count is left as it is.
+      send: async (to, text) => {
+        const sent = await sendGuarded(supabase, to, text)
+        if (sent) {
+          await upsertConversation(supabase, to, BUSINESS, [{ role: "assistant", content: text }])
+        }
+        return sent
+      },
+    }
+  )
 }
 
 export async function handleCallStatus(req: Request): Promise<Response> {

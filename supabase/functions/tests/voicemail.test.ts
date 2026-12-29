@@ -93,6 +93,16 @@ Deno.test("VM instruction has no em dash", () => {
 
 // --- claimTextForCall: the EXACTLY-ONE-TEXT idempotency guard ---
 
+/** The claim's "already claimed on an earlier day?" read, answering "no". */
+const noEarlierClaim = () => {
+  const query = {
+    select: () => query,
+    eq: () => query,
+    limit: () => Promise.resolve({ data: [], error: null }),
+  }
+  return query
+}
+
 /**
  * Fake Supabase client whose demo_counter_bump RPC simulates the real atomic
  * increment-under-cap: it tracks a per-key counter and returns true only while
@@ -102,6 +112,7 @@ Deno.test("VM instruction has no em dash", () => {
 function fakeSupabaseWithCounter() {
   const counts = new Map<string, number>()
   const client = {
+    from: noEarlierClaim,
     rpc(_name: string, args: { p_scope: string; p_key: string; p_cap: number }) {
       const k = `${args.p_scope}:${args.p_key}`
       const n = counts.get(k) ?? 0
@@ -140,6 +151,7 @@ Deno.test("claimTextForCall: missing call id fails closed (no send)", async () =
 
 Deno.test("claimTextForCall: DB error fails closed (guards spend)", async () => {
   const errClient = {
+    from: noEarlierClaim,
     rpc() {
       return Promise.resolve({ data: null, error: { message: "boom" } })
     },

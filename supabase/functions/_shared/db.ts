@@ -30,8 +30,12 @@ export interface DemoSession {
 }
 
 /**
- * Find the newest READY demo session for a caller phone (the caller-ID join key).
- * Returns null when none is ready (unknown caller / expired / not built yet).
+ * Find the newest usable demo session for a caller phone (the caller-ID join key).
+ * Usable = built and unexpired. A 'texted' session still counts: the prospect
+ * replies to that text, or calls again, and must get the same business voice.
+ * Expiry is checked here because the TTL cron (0003) only flips building/ready rows
+ * to 'expired', never 'texted' ones.
+ * Returns null when there is none (unknown caller / expired / not built yet).
  */
 export async function findReadyByPhone(
   supabase: SupabaseClient,
@@ -41,7 +45,8 @@ export async function findReadyByPhone(
     .from("demo_sessions")
     .select("id, phone, phone_code, fr_config, status")
     .eq("phone", phone)
-    .eq("status", "ready")
+    .in("status", ["ready", "texted"])
+    .gt("expires_at", new Date().toISOString())
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
