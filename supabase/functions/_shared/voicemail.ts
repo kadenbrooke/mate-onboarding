@@ -257,23 +257,26 @@ export function buildVmReplyMessages(rawTranscript: unknown): Msg[] {
  * on a missing call id or a DB error, so a lost id can never fan out into double
  * texts. cap is 1 so the second bump for the same key always returns false.
  *
- * The counter is keyed by UTC day, so a call that ends just before midnight UTC
- * could be claimed again by the deferred catch-all just after it. Look for a claim
- * from any day first; the bump stays the atomic gate for same-day races.
+ * The counter is keyed by UTC day, so two callbacks on either side of midnight UTC
+ * can each win a bump. So after winning, read every claim for the call: when there
+ * is more than one, the one from the earlier day keeps the text and later days yield.
+ * A lone row is our own claim. `now` is injectable for tests.
  */
 export async function claimTextForCall(
   supabase: SupabaseClient,
-  callId: string | null | undefined
+  callId: string | null | undefined,
+  now: () => Date = () => new Date()
 ): Promise<boolean> {
   if (!callId) return false // no call id => cannot dedupe => fail closed (no send)
+  if (!(await bumpCounter(supabase, TEXT_SENT_SCOPE, callId, 1))) return false
+  const today = now().toISOString().slice(0, 10)
   const { data, error } = await supabase
     .from("demo_counters")
     .select("day")
     .eq("scope", TEXT_SENT_SCOPE)
     .eq("key", callId)
-    .limit(1)
-  if (error || data?.length) return false
-  return await bumpCounter(supabase, TEXT_SENT_SCOPE, callId, 1)
+  if (error) return false
+  return !(data.length > 1 && data.some((claim) => claim.day < today))
 }
 
 /** Default async sleep. Injectable so tests resolve ordering without real timers. */

@@ -4,6 +4,7 @@ import { handleVoice } from "../demo-voice/index.ts"
 import { handleTranscribe } from "../demo-transcribe/index.ts"
 import { handleCallEnded } from "../demo-call-status/index.ts"
 import { adminClient } from "../_shared/db.ts"
+import { claimTextForCall } from "../_shared/voicemail.ts"
 
 // What happens AFTER the text-back: the prospect replies, or calls again. The other
 // suites return a canned session whatever the query asks for, so they cannot see a
@@ -62,9 +63,15 @@ class World {
   sms: string[] = []
   modelCalls: ModelCall[] = []
   day = "2026-01-01"
+  /**
+   * Runs before a request touches the data. `op` is "bump" or "<METHOD> <table>".
+   * Tests use it to hold requests (forcing an interleaving), to change rows between
+   * two steps, or to answer in the database's place by returning a Response.
+   */
+  before: (op: string) => Promise<Response | void> | Response | void = () => {}
   constructor(public sessions: Row[]) {}
 
-  fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const method = init?.method ?? "GET"
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : null
@@ -81,7 +88,10 @@ class World {
       this.modelCalls.push(body)
       return json({ choices: [{ message: { content: MODEL_REPLY } }] })
     }
-    if (url.pathname.endsWith("/rpc/demo_counter_bump")) {
+    const table = url.pathname.split("/").pop()
+    const early = await this.before(table === "demo_counter_bump" ? "bump" : `${method} ${table}`)
+    if (early) return early
+    if (table === "demo_counter_bump") {
       const key = { day: this.day, scope: body.p_scope, key: body.p_key }
       let row = this.counters.find(
         (c) => c.day === key.day && c.scope === key.scope && c.key === key.key
@@ -92,7 +102,6 @@ class World {
       return json(allowed)
     }
 
-    const table = url.pathname.split("/").pop()
     const rows = table === "demo_sessions"
       ? this.sessions
       : table === "demo_sms_conversations"
@@ -110,7 +119,7 @@ class World {
     let hit = rows.filter((r) => matches(r, url.searchParams))
     if (method === "PATCH") {
       hit.forEach((r) => Object.assign(r, body))
-      return json([])
+      return json(hit)
     }
     if (url.searchParams.get("order") === "created_at.desc") {
       hit = hit.sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at)))
@@ -163,7 +172,8 @@ function post(fn: string, fields: Record<string, string>): Request {
   })
 }
 
-const text = (body: string) => handleSms(post("demo-sms", { From: PHONE, Body: body }))
+const text = (body: string, from = PHONE) =>
+  handleSms(post("demo-sms", { From: from, Body: body }))
 const call = async (callId: string) =>
   await (await handleVoice(post("demo-voice", { From: PHONE, CallSid: callId }))).text()
 
@@ -228,10 +238,57 @@ scenario("reply after the hangup catch-all text continues the seeded thread", ()
   await assertPersonaReply(w, GREETING)
 })
 
-scenario("hangup catch-all seeding leaves the sender's reply count alone", () => [session()], async (w) => {
-  w.convos.push({ from_number: PHONE, business: "fr_demo", messages: [], reply_count: 7 })
+const OLD_TURNS = [
+  { role: "user", content: "Do you do parking lots?" },
+  { role: "assistant", content: "We do! How big is it?" },
+]
+const thread = (updatedAt: number): Row => ({
+  from_number: PHONE,
+  business: "fr_demo",
+  messages: OLD_TURNS,
+  reply_count: 7,
+  updated_at: new Date(updatedAt).toISOString(),
+})
+
+scenario("hangup catch-all adds to this session's thread and keeps the reply count", () => [session()], async (w) => {
+  w.convos.push(thread(Date.now() - 60_000)) // after the session was created
   await callEnded("c1")
+  assertEquals(w.convos[0].messages, [...OLD_TURNS, { role: "assistant", content: GREETING }])
   assertEquals(w.convos[0].reply_count, 7)
+})
+
+scenario("hangup catch-all drops a thread that predates this session (another business)", () => [session()], async (w) => {
+  w.convos.push(thread(Date.now() - 2 * HOUR)) // before the session was created
+  await callEnded("c1")
+  assertEquals(w.convos[0].messages, [{ role: "assistant", content: GREETING }])
+  assertEquals(w.convos[0].reply_count, 7)
+})
+
+scenario("a session built during the hangup wait supplies both the text and the reply", () => [session()], async (w) => {
+  w.before = (op) => {
+    if (op !== "bump" || w.sessions.length > 1) return
+    w.sessions.push(session({
+      id: "sess-2",
+      created_at: new Date().toISOString(),
+      fr_config: { system_prompt: "New Co persona", greeting: "New Co greeting", voice_line: "New Co" },
+    }))
+  }
+  await callEnded("c1")
+  assertEquals(w.sms, ["New Co greeting"])
+  await text("hello")
+  assertEquals(w.modelCalls[0].messages.slice(0, 2), [
+    { role: "system", content: "New Co persona" },
+    { role: "assistant", content: "New Co greeting" },
+  ])
+})
+
+scenario("no hangup text when the session expires during the wait", () => [session()], async (w) => {
+  w.before = (op) => {
+    if (op === "bump") w.sessions[0].expires_at = new Date(Date.now() - 1000).toISOString()
+  }
+  await callEnded("c1")
+  assertEquals(w.sms, [])
+  assertEquals(w.convos, [])
 })
 
 scenario(
@@ -241,6 +298,41 @@ scenario(
     await text("123456")
     assertEquals(w.sms, [GREETING])
     await assertPersonaReply(w, GREETING)
+  }
+)
+
+scenario(
+  "an expired 6-digit code sends nothing and stays unbound",
+  () => [session({ phone: null, phone_code: "123456", status: "building" })],
+  async (w) => {
+    const expire = () => (w.sessions[0].expires_at = new Date(Date.now() - 1000).toISOString())
+    // Expires between the lookup and the bind.
+    w.before = (op) => {
+      if (op === "PATCH demo_sessions") expire()
+    }
+    await text("123456")
+    // Already expired at the lookup.
+    await text("123456")
+    assertEquals(w.sms, [])
+    assertEquals([w.sessions[0].phone, w.sessions[0].status], [null, "building"])
+  }
+)
+
+scenario(
+  "two people redeeming one code: only the one who gets the session is texted",
+  () => [session({ phone: null, phone_code: "123456", status: "building" })],
+  async (w) => {
+    // Hold the first bind until the second person has also looked the code up.
+    const second = Promise.withResolvers<void>()
+    let binds = 0
+    w.before = async (op) => {
+      if (op !== "PATCH demo_sessions") return
+      if (++binds === 1) await second.promise
+      else second.resolve()
+    }
+    await Promise.all([text("123456"), text("123456", "+18015559999")])
+    assertEquals(w.sms, [GREETING])
+    assertEquals(w.convos.map((c) => c.from_number), [w.sessions[0].phone])
   }
 )
 
@@ -266,6 +358,54 @@ scenario("one text per call when the UTC day rolls over before the catch-all fir
   w.day = "2026-01-02" // the claim counter is keyed by UTC day
   await callEnded("c1")
   assertEquals(w.sms, [GREETING])
+})
+
+scenario("one text when two callbacks for a call claim on opposite sides of UTC midnight", () => [], async (w) => {
+  // Neither bump runs until both callbacks have started, so a read taken before the
+  // bump sees no claim. Then A's bump lands on day 1, B's on day 2, and A's read (if
+  // it makes one) waits until B has claimed too.
+  const bothStarted = Promise.withResolvers<void>()
+  const aClaimed = Promise.withResolvers<void>()
+  const bClaimed = Promise.withResolvers<void>()
+  let bumps = 0
+  let released = false
+  let reads = 0
+  w.before = async (op) => {
+    if (op === "bump") {
+      if (++bumps === 1) {
+        await bothStarted.promise
+        released = true
+      } else {
+        bothStarted.resolve()
+        await aClaimed.promise
+        w.day = "2026-01-02"
+      }
+    } else if (op === "GET demo_counters" && released) {
+      if (++reads === 1) {
+        aClaimed.resolve()
+        await bClaimed.promise
+      } else bClaimed.resolve()
+    }
+  }
+  const at = (iso: string) => () => new Date(iso)
+  const a = claimTextForCall(adminClient(), "c1", at("2026-01-01T23:59:59.900Z"))
+  a.then(() => aClaimed.resolve())
+  while (bumps === 0) await new Promise((r) => setTimeout(r, 0))
+  const b = claimTextForCall(adminClient(), "c1", at("2026-01-02T00:00:00.100Z"))
+  assertEquals(await Promise.all([a, b]), [true, false])
+})
+
+scenario("a denied read of earlier claims sends nothing", () => [session()], async (w) => {
+  w.before = (op) => {
+    if (op !== "GET demo_counters") return
+    return new Response(JSON.stringify({ code: "42501", message: "permission denied" }), {
+      status: 403,
+      headers: { "content-type": "application/json" },
+    })
+  }
+  await hangUpAtBeep("c1")
+  await callEnded("c1")
+  assertEquals(w.sms, [])
 })
 
 scenario(

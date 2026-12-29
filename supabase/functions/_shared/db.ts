@@ -27,6 +27,7 @@ export interface DemoSession {
   phone_code: string | null
   fr_config: FrConfig | null
   status: string
+  created_at: string
 }
 
 /**
@@ -43,7 +44,7 @@ export async function findReadyByPhone(
 ): Promise<DemoSession | null> {
   const { data } = await supabase
     .from("demo_sessions")
-    .select("id, phone, phone_code, fr_config, status")
+    .select("id, phone, phone_code, fr_config, status, created_at")
     .eq("phone", phone)
     .in("status", ["ready", "texted"])
     .gt("expires_at", new Date().toISOString())
@@ -55,7 +56,8 @@ export async function findReadyByPhone(
 
 /**
  * Find the BUILDING session for a 4-digit fallback code (no-caller-ID path). The
- * unique partial index guarantees at most one building row per code.
+ * unique partial index guarantees at most one building row per code. An expired row
+ * the TTL cron has not swept yet does not count.
  */
 export async function findBuildingByCode(
   supabase: SupabaseClient,
@@ -63,9 +65,10 @@ export async function findBuildingByCode(
 ): Promise<DemoSession | null> {
   const { data } = await supabase
     .from("demo_sessions")
-    .select("id, phone, phone_code, fr_config, status")
+    .select("id, phone, phone_code, fr_config, status, created_at")
     .eq("phone_code", code)
     .eq("status", "building")
+    .gt("expires_at", new Date().toISOString())
     .limit(1)
     .maybeSingle()
   return (data as DemoSession | null) ?? null
@@ -79,6 +82,7 @@ export async function markTexted(supabase: SupabaseClient, id: string): Promise<
 export interface ConvoRow {
   messages: unknown[]
   reply_count: number
+  updated_at: string | null // null when no row exists yet
 }
 
 /**
@@ -93,7 +97,7 @@ export async function loadConversation(
 ): Promise<ConvoRow> {
   const { data } = await supabase
     .from("demo_sms_conversations")
-    .select("messages, reply_count")
+    .select("messages, reply_count, updated_at")
     .eq("from_number", fromNumber)
     .eq("business", business)
     .maybeSingle()
@@ -104,7 +108,8 @@ export async function loadConversation(
     typeof (data as { reply_count?: unknown })?.reply_count === "number"
       ? (data as { reply_count: number }).reply_count
       : 0
-  return { messages, reply_count }
+  const updated_at = (data as { updated_at?: string } | null)?.updated_at ?? null
+  return { messages, reply_count, updated_at }
 }
 
 /**
