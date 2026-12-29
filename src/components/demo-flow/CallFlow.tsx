@@ -1,0 +1,307 @@
+'use client';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, Globe, PaperPlaneTilt, Phone, PhoneX, WarningCircle, Flask,
+} from '@phosphor-icons/react';
+import { sandboxGreeting } from '@/lib/mate/sandbox-agent';
+import { useHydrated } from '@/lib/useHydrated';
+import {
+  POLL_FAST_COUNT, POLL_FAST_MS, POLL_MAX, POLL_SLOW_MS, SAMPLE_AFTER_MS, TEXT_BACK_SECONDS, flowHref,
+} from '@/lib/demo-flow/steps';
+import { clearSession, loadSession, saveSession, type FlowSession } from '@/lib/demo-flow/store';
+import { safeBusinessName, safeColor, safeLogoUrl, safeText } from '@/lib/demo-flow/untrusted';
+import { BizAvatar, FlowFrame, useFlowKeys } from './FlowChrome';
+import s from './flow.module.css';
+
+const STORY = flowHref('story');
+
+/** Format a +1XXXXXXXXXX for display as (XXX) XXX-XXXX; pass through otherwise. */
+function displayNumber(e164: string): string {
+  const m = e164.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
+}
+
+/** What an unanswered caller gets, word for word, when they leave no message. */
+const sampleText = (name: string | null) => (name
+  ? sandboxGreeting({ company: { name } })
+  : 'Hi, thanks for calling! Sorry we missed you. What can we help you with?');
+
+// On screen an error is two words; the full reason goes to screen readers.
+type FormError = { short: string; full: string };
+const TRY_AGAIN: FormError = { short: 'Try again', full: 'Could not build the demo. Please try again.' };
+function errorFor(status: number, message: unknown): FormError {
+  const full = typeof message === 'string' ? message : TRY_AGAIN.full;
+  if (status === 429) return { short: 'Limit reached', full };
+  if (status === 400) return { short: /phone/i.test(full) ? 'Check mobile' : 'Check website', full };
+  return { short: TRY_AGAIN.short, full };
+}
+
+export function CallFlow() {
+  // What this tab remembers can only be read in the browser, so the first
+  // paint is the empty frame and the right screen follows at once.
+  const hydrated = useHydrated();
+  return hydrated ? <CallScreens /> : <FlowFrame step="call"><main className={s.body} /></FlowFrame>;
+}
+
+function CallScreens() {
+  const [session, setSession] = useState<FlowSession | null>(() => loadSession());
+  const [building, setBuilding] = useState<string | null>(null);
+  const [error, setError] = useState<FormError | null>(null);
+  const [url, setUrl] = useState('');
+  const [phone, setPhone] = useState('');
+
+  async function build() {
+    setError(null);
+    setBuilding(url.trim());
+    try {
+      const res = await fetch('/api/demo/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, phone }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || typeof data?.sessionId !== 'string') {
+        setError(errorFor(res.ok ? 500 : res.status, data?.error));
+        return;
+      }
+      const next: FlowSession = {
+        sessionId: data.sessionId,
+        demoNumber: typeof data.demoNumber === 'string' ? data.demoNumber : '',
+        businessName: safeBusinessName(data.businessName), logoUrl: null, color: null, shownAt: Date.now(),
+      };
+      // Saved even if they have skipped ahead meanwhile: the closing screen uses the name.
+      saveSession(next);
+      setSession(next);
+    } catch {
+      setError(TRY_AGAIN);
+    } finally {
+      setBuilding(null);
+    }
+  }
+
+  const reset = useCallback(() => { clearSession(); setSession(null); }, []);
+
+  if (session) return <CallScreen key={session.sessionId} initial={session} onReset={reset} />;
+  if (building !== null) return <Building site={building} />;
+  return (
+    <StartForm
+      url={url} phone={phone} error={error} onUrl={setUrl} onPhone={setPhone} onSubmit={build}
+    />
+  );
+}
+
+function useSkip() {
+  const router = useRouter();
+  return useCallback(() => router.push(STORY), [router]);
+}
+
+function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
+  url: string; phone: string; error: FormError | null;
+  onUrl: (v: string) => void; onPhone: (v: string) => void; onSubmit: () => void;
+}) {
+  const skip = useSkip();
+  useFlowKeys(skip, null);
+  const ready = url.trim() !== '' && phone.trim() !== '';
+  const submit = (e: FormEvent) => { e.preventDefault(); if (ready) onSubmit(); };
+  return (
+    <FlowFrame step="call" bar={<><span /><button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button></>}>
+      <main className={s.body}>
+        <div className={s.center}>
+          <h1 className={s.h1}>Meet your assistant</h1>
+          <form className={s.form} onSubmit={submit}>
+            <label className={s.field}>
+              Website
+              <input
+                name="url" type="text" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false}
+                placeholder="yourbusiness.com" value={url} onChange={e => onUrl(e.target.value)}
+              />
+            </label>
+            <label className={s.field}>
+              Mobile
+              <input
+                name="phone" type="tel" inputMode="tel" autoComplete="tel"
+                placeholder="(801) 555-0123" value={phone} onChange={e => onPhone(e.target.value)}
+              />
+            </label>
+            {error && (
+              <p className={s.err} role="alert">
+                <WarningCircle weight="fill" aria-hidden />
+                <span aria-hidden>{error.short}</span><span className={s.sr}>{error.full}</span>
+              </p>
+            )}
+            <button
+              type="submit" className={`${s.btn} ${s.wide}`} disabled={!ready}
+              aria-label="Build: read the website and make a text-back assistant for this business"
+            >
+              Build<ArrowRight weight="bold" aria-hidden />
+            </button>
+            <p className={s.fine}>We use your number only to send this one demo text. No spam, no sharing.</p>
+          </form>
+        </div>
+      </main>
+    </FlowFrame>
+  );
+}
+
+// The build is one request with no progress events, so the first two stages move
+// on a clock set to how long that work usually takes. The last one is only ever
+// "working": it completes when the server really answers.
+const STAGES = [{ icon: Globe, at: 0 }, { icon: ChatCircleDots, at: 4_000 }, { icon: Phone, at: 10_000 }];
+
+function Building({ site }: { site: string }) {
+  const skip = useSkip();
+  useFlowKeys(skip, null);
+  const [stage, setStage] = useState(0);
+  useEffect(() => {
+    const timers = STAGES.slice(1).map((x, i) => setTimeout(() => setStage(i + 1), x.at));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  const host = site.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '').slice(0, 60) || site.slice(0, 60);
+  return (
+    <FlowFrame step="call" bar={<><span /><button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button></>}>
+      <main className={s.body} aria-busy="true">
+        <div className={s.center}>
+          {/* One line, whatever the length: a domain broken in two reads badly. */}
+          <h1 className={s.h1} style={{ fontSize: Math.max(15, Math.min(36, Math.floor(500 / host.length))) }}>{host}</h1>
+          <div className={s.build} aria-hidden>
+            <span className={s.fill} style={{ width: `calc((100% - 72px) * ${stage / 2})` }} />
+            {STAGES.map(({ icon: StageIcon }, i) => (
+              <span key={i} className={`${s.stage} ${i === stage ? s.on : i < stage ? s.done : ''}`}>
+                {i < stage ? <Check weight="bold" /> : <StageIcon weight="fill" />}
+              </span>
+            ))}
+          </div>
+          <p className={s.sr} role="status">Reading the website and building a text-back assistant. This takes a few seconds.</p>
+        </div>
+      </main>
+    </FlowFrame>
+  );
+}
+
+/** Poll the session until its text shows up, it is gone, or the budget is spent.
+ *  A hidden tab waits: the prospect is on the phone, and coming back asks at once. */
+function useTextBack(sessionId: string, onView: (v: Record<string, unknown>) => void, onGone: () => void) {
+  const handlers = useRef({ onView, onGone });
+  useEffect(() => { handlers.current = { onView, onGone }; });
+  useEffect(() => {
+    let polls = 0;
+    let done = false;
+    let busy = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const abort = new AbortController();
+
+    const poll = async () => {
+      clearTimeout(timer);
+      if (done || busy || document.hidden) return;
+      if (polls >= POLL_MAX) { done = true; return; }
+      polls++;
+      busy = true;
+      try {
+        const res = await fetch(`/api/demo/session/${encodeURIComponent(sessionId)}`, { cache: 'no-store', signal: abort.signal });
+        if (abort.signal.aborted) return;
+        if (res.status === 400 || res.status === 404 || res.status === 410) { done = true; handlers.current.onGone(); return; }
+        if (res.status === 429) { done = true; return; }
+        if (res.ok) {
+          const view = await res.json();
+          if (abort.signal.aborted) return;
+          if (view?.status === 'failed' || view?.text) done = true;
+          handlers.current.onView(view);
+        }
+      } catch { /* offline or a blip: the next poll tries again */ } finally {
+        busy = false;
+        if (!done && !abort.signal.aborted) timer = setTimeout(poll, polls < POLL_FAST_COUNT ? POLL_FAST_MS : POLL_SLOW_MS);
+      }
+    };
+    void poll();
+    document.addEventListener('visibilitychange', poll);
+    return () => { done = true; abort.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
+  }, [sessionId]);
+}
+
+function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () => void }) {
+  const skip = useSkip();
+  const [session, setSession] = useState(initial);
+  const [text, setText] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  useFlowKeys(skip, onReset);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), Math.max(0, initial.shownAt + SAMPLE_AFTER_MS - Date.now()));
+    return () => clearTimeout(t);
+  }, [initial.shownAt]);
+
+  useTextBack(initial.sessionId, view => {
+    const next = {
+      ...initial,
+      businessName: safeBusinessName(view.businessName) ?? initial.businessName,
+      logoUrl: safeLogoUrl(view.logoUrl), color: safeColor(view.color),
+    };
+    setSession(next);
+    saveSession(next);
+    const sent = safeText(view.text);
+    if (sent) setText(sent);
+  }, onReset);
+
+  const name = session.businessName;
+  const sample = text === null && slow;
+  const shown = text ?? (sample ? sampleText(name) : null);
+
+  return (
+    <FlowFrame
+      step="call"
+      bar={<>
+        <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={onReset} aria-label="Start again with another business"><CaretLeft weight="bold" aria-hidden /></button>
+        {shown === null ? (
+          <button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button>
+        ) : (
+          <button type="button" className={s.btn} onClick={skip} aria-label="Next: the story">Next<CaretRight weight="bold" aria-hidden /></button>
+        )}
+      </>}
+    >
+      <main className={s.body}>
+        <div className={s.call}>
+          <div className={s.callSide}>
+            <div className={s.biz}><BizAvatar biz={session} /><h1 className={s.h1}>{name ?? 'Your assistant'}</h1></div>
+            {session.demoNumber ? (
+              <a className={s.tel} href={`tel:${session.demoNumber}`} aria-label={`Call ${displayNumber(session.demoNumber)}`}>
+                <Phone weight="fill" aria-hidden />{displayNumber(session.demoNumber)}
+              </a>
+            ) : (
+              <p className={s.err}><WarningCircle weight="fill" aria-hidden />No number</p>
+            )}
+            <div
+              className={s.how} role="img"
+              aria-label={`Call the number. It does not pick up, on purpose. A text back follows in about ${TEXT_BACK_SECONDS} seconds.`}
+            >
+              <Phone weight="fill" aria-hidden /><CaretRight className={s.thin} weight="bold" aria-hidden />
+              <PhoneX weight="fill" aria-hidden /><CaretRight className={s.thin} weight="bold" aria-hidden />
+              <ChatCircleDots weight="fill" aria-hidden /><span>{TEXT_BACK_SECONDS} sec</span>
+            </div>
+          </div>
+          <section className={s.phone} aria-label="Phone preview">
+            <div className={s.thead}><BizAvatar biz={session} /><b>{name ?? 'Your assistant'}</b></div>
+            <div className={s.thread} aria-live="polite">
+              {shown === null ? (
+                <div className={s.typing} role="img" aria-label="Waiting for the text back"><i /><i /><i /></div>
+              ) : (
+                <>
+                  <span className={s.tag}>
+                    {sample ? <><Flask weight="fill" aria-hidden />Sample</> : <><PaperPlaneTilt weight="fill" aria-hidden />On its way</>}
+                    <span className={s.sr}>
+                      {sample
+                        ? 'This is an example, not the message sent to your phone.'
+                        : 'This text was sent or scheduled. It can take a minute to reach the phone.'}
+                    </span>
+                  </span>
+                  <div key={sample ? 'sample' : 'sent'} className={`${s.bub} ${sample ? s.sample : ''}`}>{shown}</div>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      </main>
+    </FlowFrame>
+  );
+}

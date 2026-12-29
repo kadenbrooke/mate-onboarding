@@ -17,7 +17,10 @@ import { agentDisplayNameForSession } from '@/lib/agent/displayName';
 import { hidePartnerBasis } from '@/lib/metrics/revenueVisibility';
 import { loadOptedOutPhones } from '@/lib/leads/doNotContact';
 
-export default async function DashPage({ params }: { params: Promise<{ sessionId: string }> }) {
+export default async function DashPage({ params, searchParams }: {
+  params: Promise<{ sessionId: string }>;
+  searchParams?: Promise<{ flow?: string | string[] }>;
+}) {
   const { sessionId: rawSessionId } = await params;
   // "demo" alias -> real demo UUID for all DB reads below (uuid column).
   const sessionId = resolveSessionId(rawSessionId);
@@ -275,6 +278,8 @@ export default async function DashPage({ params }: { params: Promise<{ sessionId
       locks={locks}
       glance={glance}
       isDemo={isDemo}
+      // Opened from the /demo flow. Ignored for every real client.
+      flowFocus={isDemo && (await searchParams)?.flow === '1'}
     />
   );
 }

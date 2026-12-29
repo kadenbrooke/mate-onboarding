@@ -4,6 +4,7 @@ import {
   Wrench, UsersThree, Robot, Warning, Star, Clock, ArrowUpRight, ArrowDownRight,
 } from '@phosphor-icons/react';
 import { useCountUp } from './useCountUp';
+import { useHydrated } from '@/lib/useHydrated';
 import { FONT_BODY, NUM_DISPLAY, MQ_DASH_MOBILE } from '@/lib/theme';
 import { AUTO_MATE_AGENT_COUNT } from '@/lib/metrics/crew';
 import type { MonthOverview } from '@/lib/metrics/monthOverview';
@@ -21,7 +22,11 @@ import type { MobileView } from './MobileNav';
 // monthOverview still computes callsHandled and avgResponseSeconds; they are
 // simply no longer on the glance card.
 
-function TrendPill({ pct }: { pct: number }) {
+function TrendPill({ pct: value }: { pct: number }) {
+  // Month edges are the viewer's local ones and the server's clock is UTC, so
+  // the percentage waits (invisibly, holding its space) for the browser.
+  const hydrated = useHydrated();
+  const pct = hydrated ? value : 0;
   const up = pct >= 0;
   const Arrow = up ? ArrowUpRight : ArrowDownRight;
   return (
@@ -30,6 +35,7 @@ function TrendPill({ pct }: { pct: number }) {
       fontSize: 11, fontWeight: 600, fontFamily: FONT_BODY,
       background: 'rgba(255,255,255,0.22)',
       borderRadius: 99, padding: '3px 8px',
+      visibility: hydrated ? undefined : 'hidden',
     }}>
       <Arrow size={11} weight="bold" aria-hidden />
       {up ? '+' : ''}{pct}%
@@ -153,6 +159,7 @@ export function MonthOverviewBanner({
    *  tile then spans two tracks so the grid has no hole. */
   hideNeedsAttention?: boolean;
 }) {
+  const hydrated = useHydrated();
   // Desktop scrolls the zone into view (same mechanism as the IconRail);
   // mobile hands the tab switch back to DashboardView, which owns that state.
   const activate = (target: { zoneId: string; view: MobileView }) => () => {
@@ -184,7 +191,7 @@ export function MonthOverviewBanner({
         <span style={{
           fontSize: 12, fontWeight: 600, fontFamily: FONT_BODY, opacity: 0.85, minWidth: 0,
         }}>
-          {overview.monthLabel}
+          {hydrated ? overview.monthLabel : '\u00a0'}
         </span>
       </div>
 

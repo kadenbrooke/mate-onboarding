@@ -99,8 +99,9 @@ function StatusPill({ live }: { live: boolean }) {
   );
 }
 
-function CrewRow({ agent, live }: {
+function CrewRow({ agent, name, live }: {
   agent: (typeof CREW_AGENTS)[number];
+  name: string;
   live: boolean;
 }) {
   const view = PRESENTATION[agent.key];
@@ -127,7 +128,7 @@ function CrewRow({ agent, live }: {
             lineHeight: '1.2',
           }}
         >
-          {agent.label}
+          {name}
         </div>
         <div
           style={{
@@ -145,11 +146,15 @@ function CrewRow({ agent, live }: {
   );
 }
 
-export function CrewRoster({ capabilities }: { capabilities: DashCapability[] }) {
+export function CrewRoster({ capabilities, names }: {
+  capabilities: DashCapability[];
+  /** Display names by agent key, for the public demo only. Clients see agent.label. */
+  names?: Partial<Record<string, string>>;
+}) {
   return (
     <Card label="YOUR CREW">
       {CREW_AGENTS.map(agent => (
-        <CrewRow key={agent.key} agent={agent} live={isAgentLive(agent, capabilities)} />
+        <CrewRow key={agent.key} agent={agent} name={names?.[agent.key] ?? agent.label} live={isAgentLive(agent, capabilities)} />
       ))}
     </Card>
   );

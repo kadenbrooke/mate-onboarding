@@ -7,6 +7,7 @@ import {
   nearestIndexForFraction, type DailyPoint,
 } from '@/lib/metrics/recovered';
 import { useCountUp } from './useCountUp';
+import { useHydrated } from '@/lib/useHydrated';
 import { useCardTheme, CardModeStar } from './cardTheme';
 import {
   NUM_DISPLAY, FONT_BODY, brandVar, CARD_SHADOW,
@@ -31,7 +32,7 @@ function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points }: {
+export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points: localPoints }: {
   totalCents: number;
   /** null when the monthly retainer is unknown: the "Nx what you pay" line is
    *  simply omitted rather than rendered against a guessed retainer. */
@@ -39,6 +40,10 @@ export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points }: {
   deltaCents: number;
   points: DailyPoint[];
 }) {
+  // Each point is one of the viewer's local days; the server's days are UTC. The
+  // line and its dates are drawn once the browser takes over.
+  const hydrated = useHydrated();
+  const points = hydrated ? localPoints : [];
   const rawId = useId();
   const gradId = `rec-grad-${rawId.replace(/:/g, '')}`;
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -120,7 +125,7 @@ export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points }: {
         </span>
       </div>
       <div style={{ fontSize: 11, fontFamily: FONT_BODY, marginTop: 5, color: CARD_MUTED }}>
-        {points.length > 0 ? longDate(points[points.length - 1].date) : ''}
+        {points.length > 0 ? longDate(points[points.length - 1].date) : hydrated ? '' : '\u00a0'}
         {roiMultiple != null && roiMultiple > 0 ? ` · ${roiMultiple.toFixed(1)}x what you pay` : ''}
       </div>
 
@@ -195,6 +200,8 @@ export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points }: {
         display: 'flex', justifyContent: 'space-between',
         borderTop: `1px solid ${CARD_HAIRLINE}`, marginTop: 2, paddingTop: 5,
       }}>
+        {/* Holds the row's height until the dates arrive. */}
+        {!hydrated && <span style={{ fontSize: 9, fontFamily: FONT_BODY }}>{'\u00a0'}</span>}
         {ticks.map(i => (
           <span key={i} style={{ fontSize: 9, fontFamily: FONT_BODY, color: CARD_FAINT }}>
             {shortDate(points[i].date)}
