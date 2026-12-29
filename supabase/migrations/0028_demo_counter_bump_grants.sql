@@ -10,7 +10,7 @@
 -- uses the service_role key, so nothing legitimate changes.
 --
 -- NOT APPLIED. Founder-gated like every migration here.
--- Undo: rollback-0028_demo_counter_bump_grants.sql
+-- rollback-0028_demo_counter_bump_grants.sql keeps the server's access and reopens nothing.
 
 revoke execute on function public.demo_counter_bump(text, text, integer) from public, anon, authenticated;
 grant execute on function public.demo_counter_bump(text, text, integer) to service_role;

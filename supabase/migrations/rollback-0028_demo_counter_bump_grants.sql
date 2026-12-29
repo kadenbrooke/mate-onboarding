@@ -1,12 +1,11 @@
 -- rollback-0028_demo_counter_bump_grants.sql
 --
--- Puts back the open access 0028 removed. This REOPENS the hole: anyone holding the
--- publishable key can use up the demo's daily limits again. Only for the case where
--- a legitimate caller turns out not to use service_role; prefer granting that one
--- role instead.
+-- 0028 only took execute away from PUBLIC, anon and authenticated, which nothing in
+-- this repo uses. So there is nothing to give back: doing so could open the function
+-- to roles the live database already denied before 0028. This only makes sure the
+-- one role that needs it has it.
 --
--- It restores the grants 0003 left on a stock Supabase project. Take a snapshot of
--- the live ones before applying 0028 and compare:
---   select proacl from pg_proc where oid = 'public.demo_counter_bump(text,text,integer)'::regprocedure;
+-- If some other caller turns out to need it, grant that one role by name in a new
+-- migration.
 
-grant execute on function public.demo_counter_bump(text, text, integer) to public, anon, authenticated;
+grant execute on function public.demo_counter_bump(text, text, integer) to service_role;

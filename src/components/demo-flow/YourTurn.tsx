@@ -5,7 +5,7 @@ import { ArrowCounterClockwise, CaretLeft, Check } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, type FlowAgentKey } from '@/lib/demo-flow/names';
 import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
-import { clearSession, loadSession } from '@/lib/demo-flow/store';
+import { loadSession, startRun } from '@/lib/demo-flow/store';
 import { AGENT_ICONS, BizAvatar, FlowFrame, useFlowKeys } from './FlowChrome';
 import s from './flow.module.css';
 
@@ -23,7 +23,7 @@ export function YourTurn({ onBack, onLeave }: {
   const back = useCallback(() => (onBack ? onBack() : router.push(flowHref('dashboard'))), [onBack, router]);
   useFlowKeys(null, back);
   const restart = () => {
-    clearSession();
+    startRun();
     if (onLeave) onLeave('call'); else router.push(flowHref('call'));
   };
   const name = biz?.businessName;

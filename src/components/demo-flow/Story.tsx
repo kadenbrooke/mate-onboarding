@@ -8,6 +8,7 @@ import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
 import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { AGENT_ICONS, FlowFrame } from './FlowChrome';
+import { markEntry, resumeOnArrival } from '@/lib/demo-flow/store';
 import { useCheckedPush } from './useCheckedPush';
 import { YourTurn } from './YourTurn';
 import f from './flow.module.css';
@@ -143,13 +144,17 @@ function StoryPlayer() {
     cancel(); // moving inside the story means staying in it
     setPrev(cur);
     setCur(to);
-    window.history.replaceState(null, '', `#${to + 1}`);
+    markEntry(`#${to + 1}`);
   }, [cur, cancel]);
 
-  const leave = useCallback((key: FlowStepKey) => { void push(flowHref(key)); }, [push]);
+  // Only the Back button returns to this prospect's call; the step marker starts over.
+  const leave = useCallback((key: FlowStepKey, isBack = false) => {
+    resumeOnArrival(isBack);
+    void push(flowHref(key));
+  }, [push]);
 
   const next = useCallback(() => (cur < LAST ? go(cur + 1) : leave('dashboard')), [cur, go, leave]);
-  const back = useCallback(() => (cur > 0 ? go(cur - 1) : leave('call')), [cur, go, leave]);
+  const back = useCallback(() => (cur > 0 ? go(cur - 1) : leave('call', true)), [cur, go, leave]);
 
   useEffect(() => {
     if (offlineEnd) return;

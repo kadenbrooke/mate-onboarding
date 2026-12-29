@@ -1,15 +1,14 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone, PhoneX, WarningCircle, Flask,
 } from '@phosphor-icons/react';
 import { sandboxGreeting } from '@/lib/mate/sandbox-agent';
-import { useHydrated } from '@/lib/useHydrated';
 import {
   POLL_BACKOFF_MAX_MS, POLL_FAST_COUNT, POLL_FAST_MS, POLL_MAX, POLL_SLOW_MS, SAMPLE_AFTER_MS, TEXT_BACK_SECONDS, flowHref,
 } from '@/lib/demo-flow/steps';
-import { clearSession, loadSession, saveSession, type FlowSession } from '@/lib/demo-flow/store';
+import { arriveAtCall, isCurrentRun, markEntry, saveSession, startRun, type FlowSession } from '@/lib/demo-flow/store';
 import { safeBusinessName, safeColor, safeText } from '@/lib/demo-flow/untrusted';
 import { BizAvatar, FlowFrame, useFlowKeys } from './FlowChrome';
 import s from './flow.module.css';
@@ -38,14 +37,18 @@ function errorFor(status: number, message: unknown): FormError {
 }
 
 export function CallFlow() {
-  // What this tab remembers can only be read in the browser, so the first
-  // paint is the empty frame and the right screen follows at once.
-  const hydrated = useHydrated();
-  return hydrated ? <CallScreens /> : <FlowFrame step="call"><main className={s.body} /></FlowFrame>;
+  // Whether this is the same run or a new visit is known only once the browser's
+  // history entry is this page's, which is after the first render (an empty frame).
+  const [visit, setVisit] = useState<ReturnType<typeof arriveAtCall> | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the tab, before the first paint
+  useLayoutEffect(() => { setVisit(arriveAtCall()); }, []);
+  const restart = useCallback(() => { startRun(); setVisit(arriveAtCall()); }, []);
+  if (!visit) return <FlowFrame step="call"><main className={s.body} /></FlowFrame>;
+  return <CallScreens key={visit.run} found={visit.session} onRestart={restart} />;
 }
 
-function CallScreens() {
-  const [session, setSession] = useState<FlowSession | null>(() => loadSession());
+function CallScreens({ found, onRestart }: { found: FlowSession | null; onRestart: () => void }) {
+  const [session, setSession] = useState(found);
   const [building, setBuilding] = useState<string | null>(null);
   const [error, setError] = useState<FormError | null>(null);
   const [url, setUrl] = useState('');
@@ -54,6 +57,9 @@ function CallScreens() {
   async function build() {
     setError(null);
     setBuilding(url.trim());
+    // Each build is its own run, so an answer that comes after a newer one is dropped.
+    const run = startRun();
+    markEntry();
     try {
       const res = await fetch('/api/demo/start', {
         method: 'POST',
@@ -62,28 +68,26 @@ function CallScreens() {
         signal: AbortSignal.timeout(60_000),
       });
       const data = await res.json().catch(() => null);
+      if (!isCurrentRun(run)) return;
       if (!res.ok || typeof data?.sessionId !== 'string') {
         setError(errorFor(res.ok ? 500 : res.status, data?.error));
         return;
       }
       const next: FlowSession = {
-        sessionId: data.sessionId,
+        run, sessionId: data.sessionId,
         demoNumber: typeof data.demoNumber === 'string' ? data.demoNumber : '',
         businessName: safeBusinessName(data.businessName), color: null, shownAt: Date.now(),
       };
       // Saved even if they have skipped ahead meanwhile: the closing screen uses the name.
-      saveSession(next);
-      setSession(next);
+      if (saveSession(next)) setSession(next);
     } catch {
-      setError(TRY_AGAIN);
+      if (isCurrentRun(run)) setError(TRY_AGAIN);
     } finally {
-      setBuilding(null);
+      if (isCurrentRun(run)) setBuilding(null);
     }
   }
 
-  const reset = useCallback(() => { clearSession(); setSession(null); }, []);
-
-  if (session) return <CallScreen key={session.sessionId} initial={session} onReset={reset} />;
+  if (session) return <CallScreen key={session.sessionId} initial={session} onReset={onRestart} />;
   if (building !== null) return <Building site={building} />;
   return (
     <StartForm
@@ -139,7 +143,7 @@ function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
             >
               Build<ArrowRight weight="bold" aria-hidden />
             </button>
-            <p className={s.fine}>We use your number only to send this one demo text. No spam, no sharing.</p>
+            <p className={s.fine}>We only text you for this demo. Reply and our AI assistant answers. No spam, no sharing.</p>
           </form>
         </div>
       </main>
@@ -236,6 +240,9 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
   const [sent, setSent] = useState<string | true | null>(null);
   const [slow, setSlow] = useState(false);
   useFlowKeys(skip, onReset);
+  // Browsers treat typing the address you are already on as a refresh. With this on
+  // the end, typing plain /demo is a new visit, and so gets the blank form.
+  useLayoutEffect(() => { markEntry('#call'); }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), Math.max(0, initial.shownAt + SAMPLE_AFTER_MS - Date.now()));
@@ -248,10 +255,10 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
       businessName: safeBusinessName(view.businessName) ?? initial.businessName,
       color: safeColor(view.color),
     };
+    if (!saveSession(next)) return;
     setSession(next);
-    saveSession(next);
     if (view.sent === true) setSent(safeText(view.text) ?? true);
-  }, onReset);
+  }, () => { if (isCurrentRun(initial.run)) onReset(); });
 
   // Fades the thread's lower edge while there is more text below it.
   const thread = useRef<HTMLDivElement>(null);

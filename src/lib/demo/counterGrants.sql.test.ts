@@ -47,9 +47,9 @@ describe('migration 0028: who may call demo_counter_bump', () => {
     expect((await db.query<{ n: number }>('select n from public.demo_counters')).rows).toEqual([{ n: 3 }]);
   });
 
-  it('rolls back to the grants 0003 left', async () => {
+  it('rollback keeps service_role working and hands nothing back to the public roles', async () => {
     await db.exec(sql('rollback-0028_demo_counter_bump_grants.sql'));
-    expect(await bumpAs('anon')).toBe(true);
+    for (const role of ['anon', 'authenticated', 'nobody']) await expect(bumpAs(role), role).rejects.toThrow(/permission denied/);
     expect(await bumpAs('service_role')).toBe(true);
   });
 });

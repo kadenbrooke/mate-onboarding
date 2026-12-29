@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Check, Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, type Icon,
 } from '@phosphor-icons/react';
 import { FLOW_STEPS, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { FLOW_PRODUCT_NAME, type FlowAgentKey } from '@/lib/demo-flow/names';
-import type { FlowBusiness } from '@/lib/demo-flow/store';
+import { isLeftBehind, markEntry, runHere, type FlowBusiness } from '@/lib/demo-flow/store';
 import s from './flow.module.css';
 
 const STEP_ICONS: Record<FlowStepKey, Icon> = {
@@ -27,6 +28,15 @@ export function FlowHeader({ step, onLeave }: {
   onLeave?: (key: FlowStepKey) => void;
 }) {
   const now = FLOW_STEPS.findIndex(x => x.key === step);
+  const path = usePathname();
+  // A refresh here must still know the run. The call step does this for itself.
+  useEffect(() => { if (step !== 'call' && runHere()) markEntry(); }, [step, path]);
+  // Back can bring an old page back exactly as it was left, name and all.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted && isLeftBehind()) window.location.reload(); };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
   return (
     <header className={s.head}>
       {/* eslint-disable-next-line @next/next/no-img-element -- fixed local asset, needs no optimizer */}

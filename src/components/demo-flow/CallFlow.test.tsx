@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/demo' }));
 
 import { POLL_MAX } from '@/lib/demo-flow/steps';
 import { CallFlow } from './CallFlow';
@@ -16,8 +16,9 @@ beforeEach(() => {
   net.mockReset();
   vi.stubGlobal('fetch', net);
   sessionStorage.setItem('demo-flow', JSON.stringify({
-    sessionId: 's1', demoNumber: '+18015550100', businessName: 'Smith Plumbing', color: null, shownAt: Date.now(),
+    run: 'r1', sessionId: 's1', demoNumber: '+18015550100', businessName: 'Smith Plumbing', color: null, shownAt: Date.now(),
   }));
+  window.history.replaceState({ demoRun: 'r1' }, '', '/demo'); // as after a refresh
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); sessionStorage.clear(); });
 
