@@ -1,15 +1,14 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   Bug, CalendarBlank, CalendarCheck, CaretLeft, CaretRight, CaretUp, ChatCircle, Check, CircleNotch, Clock,
   CurrencyDollar, GoogleLogo, Lightning, Lock, PaperPlaneTilt, Phone, PhoneX, Play, Star, User, Users, type Icon,
 } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
-import { guardedPush } from '@/lib/demo-flow/guardedPush';
-import { flowHref, LEAVE_LIMIT_MS, type FlowStepKey } from '@/lib/demo-flow/steps';
+import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { AGENT_ICONS, FlowFrame } from './FlowChrome';
+import { useCheckedPush } from './useCheckedPush';
 import { YourTurn } from './YourTurn';
 import f from './flow.module.css';
 import s from './story.module.css';
@@ -119,11 +118,13 @@ export function Story() {
 }
 
 function StoryPlayer() {
-  const router = useRouter();
   const [cur, setCur] = useState(sceneFromHash);
   const [prev, setPrev] = useState(cur);
-  const [leaving, setLeaving] = useState(false);
+  // Another part of the demo needs the internet. If it can't be loaded, the closing
+  // screen (already loaded with this page) opens right here.
   const [offlineEnd, setOfflineEnd] = useState(false);
+  const showEnd = useCallback(() => setOfflineEnd(true), []);
+  const { push, cancel, checking: leaving } = useCheckedPush(showEnd);
   const scene = SCENES[cur];
   const forward = cur > prev;
 
@@ -139,27 +140,13 @@ function StoryPlayer() {
   const go = useCallback((i: number) => {
     const to = Math.max(0, Math.min(LAST, i));
     if (to === cur) return;
+    cancel(); // moving inside the story means staying in it
     setPrev(cur);
     setCur(to);
     window.history.replaceState(null, '', `#${to + 1}`);
-  }, [cur]);
+  }, [cur, cancel]);
 
-  // Another part of the demo needs the internet. If it doesn't arrive, however
-  // late the connection drops, the closing screen (already loaded with this page)
-  // opens right here.
-  const endWatch = useRef<(() => void) | null>(null);
-  useEffect(() => () => endWatch.current?.(), []);
-  const leave = useCallback((key: FlowStepKey) => {
-    if (leaving) return;
-    setLeaving(true);
-    const href = flowHref(key);
-    endWatch.current = guardedPush({
-      push: () => router.push(href),
-      path: new URL(href, window.location.href).pathname,
-      limitMs: LEAVE_LIMIT_MS,
-      onGiveUp: () => { setLeaving(false); setOfflineEnd(true); },
-    });
-  }, [leaving, router]);
+  const leave = useCallback((key: FlowStepKey) => { void push(flowHref(key)); }, [push]);
 
   const next = useCallback(() => (cur < LAST ? go(cur + 1) : leave('dashboard')), [cur, go, leave]);
   const back = useCallback(() => (cur > 0 ? go(cur - 1) : leave('call')), [cur, go, leave]);

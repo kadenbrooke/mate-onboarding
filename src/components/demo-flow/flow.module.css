@@ -100,6 +100,8 @@
 .thread { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow-y: auto; }
 /* Sits at the bottom like a real thread, but a long text scrolls from its start. */
 .thread > :first-child { margin-top: auto; }
+/* More text below the edge: it fades out instead of stopping dead. */
+.thread[data-more] { -webkit-mask-image: linear-gradient(#000 calc(100% - 96px), transparent); mask-image: linear-gradient(#000 calc(100% - 96px), transparent); }
 .thread > * { flex: none; }
 .check { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; font-size: 22px; font-weight: 700; animation: rise .45s ease both; }
 .check > svg { font-size: 88px; color: var(--or2); }

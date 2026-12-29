@@ -253,6 +253,18 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
     if (view.sent === true) setSent(safeText(view.text) ?? true);
   }, onReset);
 
+  // Fades the thread's lower edge while there is more text below it.
+  const thread = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = thread.current;
+    if (!el) return;
+    const mark = () => { el.toggleAttribute('data-more', el.scrollHeight - el.scrollTop - el.clientHeight > 4); };
+    mark();
+    el.addEventListener('scroll', mark, { passive: true });
+    window.addEventListener('resize', mark);
+    return () => { el.removeEventListener('scroll', mark); window.removeEventListener('resize', mark); };
+  }, [sent, slow]);
+
   const name = session.businessName;
   const sample = sent === null && slow;
   const bubble = sample ? sampleText(name) : typeof sent === 'string' ? sent : null;
@@ -291,7 +303,7 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
           </div>
           <section className={s.phone} aria-label="Phone preview">
             <div className={s.thead}><BizAvatar biz={session} /><b>{name ?? 'Your assistant'}</b></div>
-            <div className={s.thread} aria-live="polite" tabIndex={0} role="log" aria-label="Text messages">
+            <div ref={thread} className={s.thread} aria-live="polite" tabIndex={0} role="log" aria-label="Text messages">
               {sent === true ? (
                 <div className={s.check}>
                   <DeviceMobileSpeaker weight="fill" aria-hidden />

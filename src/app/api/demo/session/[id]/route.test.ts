@@ -58,7 +58,7 @@ const UNKNOWN = '11111111-2222-4333-8444-555555555555';
 const PHONE = '+18015550123';
 const GREETING = 'Hi, thanks for calling Smith Plumbing! What can we help you with?';
 const get = (id = ID, ip = '203.0.113.7') =>
-  GET(new Request(`http://x/api/demo/session/${id}`, { headers: { 'x-real-ip': ip } }), { params: Promise.resolve({ id }) });
+  GET(new Request(`http://x/api/demo/session/${id}`, { headers: { 'x-forwarded-for': ip } }), { params: Promise.resolve({ id }) });
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const scope = (name: string) => Object.entries(db.counts).filter(([k]) => k.startsWith(`${name}:`)).reduce((n, [, v]) => n + v, 0);
 

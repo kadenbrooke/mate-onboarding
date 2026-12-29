@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { bumpCounter } from '@/lib/demo/counter';
-import { clientIp, ipKey } from '@/lib/research/rate-limit';
+import { callerIp } from '@/lib/demo-flow/callerIp';
+import { ipKey } from '@/lib/research/rate-limit';
 import { isExpired, readSent, toView, type DemoSessionRow } from '@/lib/demo-flow/sessionView';
 
 // GET /api/demo/session/<id>: what the /demo page polls while the prospect makes
@@ -44,7 +45,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const supabase = createServiceClient();
   const perCaller = cap('DEMO_READ_MAX_PER_CALLER_PER_DAY', MAX_READS_PER_CALLER_PER_DAY);
-  if (!(await bumpCounter(supabase, 'demo_read_caller', ipKey(clientIp(req)), perCaller))) return tooMany();
+  if (!(await bumpCounter(supabase, 'demo_read_caller', ipKey(callerIp(req)), perCaller))) return tooMany();
 
   const { data, error } = await supabase
     .from('demo_sessions')

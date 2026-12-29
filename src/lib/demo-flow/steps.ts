@@ -30,4 +30,4 @@ export const POLL_FAST_COUNT = 40;
 export const POLL_MAX = 100;
 export const POLL_BACKOFF_MAX_MS = 60_000;
 /** How long the next part may take to load before the story stops waiting. */
-export const LEAVE_LIMIT_MS = 8_000;
+export const LEAVE_LIMIT_MS = 5_000;
