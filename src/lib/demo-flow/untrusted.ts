@@ -1,8 +1,8 @@
-// The prospect's business name, logo and color were scraped from a website we
-// don't control, and the text came out of a model that read that website. These
-// are the only ways any of it reaches the screen: plain text (React escapes it),
-// an https image URL on a public host, and a strict hex color. Pure, so the
-// server route and the browser apply the same rules.
+// The prospect's business name and color were scraped from a website we don't
+// control, and the greeting is built from that name. These are the only ways any
+// of it reaches the screen: plain text (React escapes it) and a strict hex color.
+// Nothing is ever loaded from their site, so no logo. Pure, so the server route
+// and the browser apply the same rules.
 import { sanitizeName } from '@/lib/demo/sanitize';
 
 // Direction overrides and invisible marks can make a name read as something else.
@@ -15,22 +15,6 @@ export function safeBusinessName(raw: unknown): string | null {
   const name = sanitizeName(raw.replace(INVISIBLE, ''));
   // "this business" is fr-config's stand-in for "no name found".
   return name === '' || name.toLowerCase() === 'this business' ? null : name;
-}
-
-/** A public https image URL, or null. Never data:, javascript:, http or an IP. */
-export function safeLogoUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > 2048) return null;
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return null;
-  }
-  const host = u.hostname.toLowerCase().replace(/\.$/, '');
-  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
-  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[')) return null;
-  if (/(^|\.)(localhost|local|internal|lan|home|arpa)$/.test(host)) return null;
-  return u.toString();
 }
 
 /** "#rrggbb", or null. Anything else could smuggle CSS into a style value. */

@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bug, CalendarBlank, CalendarCheck, CaretLeft, CaretRight, CaretUp, ChatCircle, Check, CircleNotch, Clock,
@@ -7,7 +7,8 @@ import {
 } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
-import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
+import { guardedPush } from '@/lib/demo-flow/guardedPush';
+import { flowHref, LEAVE_LIMIT_MS, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { AGENT_ICONS, FlowFrame } from './FlowChrome';
 import { YourTurn } from './YourTurn';
 import f from './flow.module.css';
@@ -112,16 +113,6 @@ function sceneFromHash(): number {
   return n >= 1 && n <= SCENES.length ? n - 1 : 0;
 }
 
-/** Can the next page load? navigator.onLine misses "wifi, but no internet", so ask. */
-async function online(): Promise<boolean> {
-  if (!navigator.onLine) return false;
-  try {
-    return (await fetch('/icons/icon.svg', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(4_000) })).ok;
-  } catch {
-    return false;
-  }
-}
-
 export function Story() {
   // The scene lives in the URL hash, which the server never sees.
   return useHydrated() ? <StoryPlayer /> : <FlowFrame step="story"><main className={f.body} /></FlowFrame>;
@@ -136,6 +127,15 @@ function StoryPlayer() {
   const scene = SCENES[cur];
   const forward = cur > prev;
 
+  // Coming back from the dashboard (#8), the router writes the address only once
+  // this page has rendered, so the first read above is too early.
+  useLayoutEffect(() => {
+    const at = sceneFromHash();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the address, before the first paint
+    setPrev(at);
+    setCur(at);
+  }, []);
+
   const go = useCallback((i: number) => {
     const to = Math.max(0, Math.min(LAST, i));
     if (to === cur) return;
@@ -144,17 +144,25 @@ function StoryPlayer() {
     window.history.replaceState(null, '', `#${to + 1}`);
   }, [cur]);
 
-  // Another part of the demo needs the internet. Without it, the closing screen
-  // (already loaded with this page) opens right here instead of a browser error.
-  const leave = useCallback(async (key: FlowStepKey) => {
+  // Another part of the demo needs the internet. If it doesn't arrive, however
+  // late the connection drops, the closing screen (already loaded with this page)
+  // opens right here.
+  const endWatch = useRef<(() => void) | null>(null);
+  useEffect(() => () => endWatch.current?.(), []);
+  const leave = useCallback((key: FlowStepKey) => {
     if (leaving) return;
     setLeaving(true);
-    if (await online()) router.push(flowHref(key));
-    else { setLeaving(false); setOfflineEnd(true); }
+    const href = flowHref(key);
+    endWatch.current = guardedPush({
+      push: () => router.push(href),
+      path: new URL(href, window.location.href).pathname,
+      limitMs: LEAVE_LIMIT_MS,
+      onGiveUp: () => { setLeaving(false); setOfflineEnd(true); },
+    });
   }, [leaving, router]);
 
-  const next = useCallback(() => (cur < LAST ? go(cur + 1) : void leave('dashboard')), [cur, go, leave]);
-  const back = useCallback(() => (cur > 0 ? go(cur - 1) : void leave('call')), [cur, go, leave]);
+  const next = useCallback(() => (cur < LAST ? go(cur + 1) : leave('dashboard')), [cur, go, leave]);
+  const back = useCallback(() => (cur > 0 ? go(cur - 1) : leave('call')), [cur, go, leave]);
 
   useEffect(() => {
     if (offlineEnd) return;
@@ -188,7 +196,7 @@ function StoryPlayer() {
   const onTap = () => { if (swiped.current) swiped.current = false; else go(cur + 1); };
 
   const closeOffline = useCallback(() => setOfflineEnd(false), []);
-  const leaveOffline = useCallback((key: FlowStepKey) => { setOfflineEnd(false); void leave(key); }, [leave]);
+  const leaveOffline = useCallback((key: FlowStepKey) => { setOfflineEnd(false); leave(key); }, [leave]);
   if (offlineEnd) return <YourTurn onBack={closeOffline} onLeave={leaveOffline} />;
 
   const SceneIcon = scene.icon;
@@ -210,7 +218,7 @@ function StoryPlayer() {
             ><x.icon weight={i === cur ? 'fill' : 'bold'} aria-hidden /></button>
           ))}
         </div>
-        <button type="button" className={f.btn} onClick={next} disabled={leaving} aria-label={cur === LAST ? 'Next: the dashboard' : 'Next scene'}>
+        <button type="button" className={f.btn} onClick={next} aria-busy={leaving} aria-label={cur === LAST ? 'Next: the dashboard' : 'Next scene'}>
           Next{leaving ? <CircleNotch className={f.spin} weight="bold" aria-hidden /> : <CaretRight weight="bold" aria-hidden />}
         </button>
       </>}
@@ -308,8 +316,37 @@ function ScenePicture({ cur }: { cur: number }) {
   }
 }
 
+/** Open a thread on its newest bubbles with none cut at the top: the oldest one
+ *  that fits is pushed down until the one before it is fully out of view. The
+ *  rest is a scroll away. */
+function useWholeBubbles(ref: RefObject<HTMLDivElement | null>, scene: number) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      const kids = [...el.children] as HTMLElement[];
+      kids.forEach(k => { k.style.marginTop = ''; });
+      if (kids.length === 0 || el.scrollHeight <= el.clientHeight) return;
+      const top = el.scrollHeight - el.clientHeight;
+      const first = kids.findIndex(k => k.offsetTop >= top);
+      // The newest bubble alone is taller than the phone: start reading at its top.
+      if (first < 0) { el.scrollTop = kids[kids.length - 1].offsetTop; return; }
+      const before = kids[first - 1];
+      const cut = before ? before.offsetTop + before.offsetHeight - top : 0;
+      if (cut > 0) kids[first].style.marginTop = `${parseFloat(getComputedStyle(kids[first]).marginTop) + cut + 1}px`;
+      el.scrollTop = el.scrollHeight;
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ref, scene]);
+}
+
 function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
   const { thread } = SCENES[cur];
+  const list = useRef<HTMLDivElement>(null);
+  useWholeBubbles(list, cur);
   return (
     <section className={s.phone} aria-label="Customer's phone">
       <div className={s.frame}>
@@ -322,7 +359,7 @@ function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
         ) : (
           <>
             <div className={s.thead}><span className={s.av} aria-hidden><Bug weight="fill" /></span>Bramblecrest</div>
-            <div className={s.thread} role="log" aria-label="Text messages">
+            <div ref={list} className={s.thread} role="log" aria-label="Text messages" tabIndex={0}>
               {BUBBLES.map((b, i) => b.t === thread && b.from <= cur && (
                 <div
                   key={i} style={delay(b.d)}

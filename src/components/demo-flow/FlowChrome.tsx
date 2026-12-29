@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Check, Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, type Icon,
@@ -90,18 +90,23 @@ export function useFlowKeys(next: (() => void) | null, back: (() => void) | null
   }, [next, back, enabled]);
 }
 
-/** The prospect's logo, or a storefront when there is none or it won't load.
- *  The URL has already been through safeLogoUrl; no-referrer keeps the
- *  prospect's site from learning where it is being shown. */
+/** Dark or white, whichever reads better on this #rrggbb. */
+function inkOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#141414' : '#fff';
+}
+
+/** The prospect's initial on their brand color, or a storefront when we have no
+ *  name. Their logo is never loaded: it sits on a server that isn't ours. */
 export function BizAvatar({ biz }: { biz: FlowBusiness | null }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  const url = biz?.logoUrl ?? null;
+  const initial = biz?.businessName?.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase();
+  const color = biz?.color;
   return (
-    <span className={s.avatar} style={biz?.color ? { borderColor: biz.color } : undefined} aria-hidden>
-      {url && failed !== url ? (
-        // eslint-disable-next-line @next/next/no-img-element -- third-party URL: must not pass through our image proxy
-        <img src={url} alt="" referrerPolicy="no-referrer" decoding="async" onError={() => setFailed(url)} />
-      ) : <Storefront weight="fill" />}
+    <span className={s.avatar} style={color ? { background: color, borderColor: color, color: inkOn(color) } : undefined} aria-hidden>
+      {initial ?? <Storefront weight="fill" />}
     </span>
   );
 }

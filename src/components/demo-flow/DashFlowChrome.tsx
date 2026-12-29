@@ -24,6 +24,8 @@ export function DashFlowChrome() {
   const home = /^\/dash\/[^/]+\/?$/.test(path);
 
   useEffect(() => { if (opened) markDashFlow(); }, [opened]);
+  // Fetched ahead, so Next still works if the connection drops while he looks around.
+  useEffect(() => { if (active) router.prefetch(flowHref('turn')); }, [active, router]);
 
   const next = useCallback(() => router.push(flowHref('turn')), [router]);
   const back = useCallback(() => router.push(home ? STORY_END_HREF : flowHref('dashboard')), [router, home]);

@@ -136,7 +136,7 @@ const TILE_TARGETS = {
 
 export function MonthOverviewBanner({
   overview, activeAgents, reviewsCollected, hoursSaved, sessionId,
-  variant = 'desktop', onSelectView, hideNeedsAttention = false,
+  variant = 'desktop', onSelectView, hideNeedsAttention = false, productName = 'Auto Mate',
 }: {
   overview: MonthOverview;
   /** Route id for the drill-down links off the tiles (NEW LEADS -> pipeline). */
@@ -158,6 +158,8 @@ export function MonthOverviewBanner({
   /** Leave the NEEDS ATTENTION placeholder out (the public demo). The last
    *  tile then spans two tracks so the grid has no hole. */
   hideNeedsAttention?: boolean;
+  /** The crew's name under AGENTS ACTIVE. Only the public demo passes one. */
+  productName?: string;
 }) {
   const hydrated = useHydrated();
   // Desktop scrolls the zone into view (same mechanism as the IconRail);
@@ -243,7 +245,7 @@ export function MonthOverviewBanner({
           icon={<Robot size={13} weight="bold" />}
           label="AGENTS ACTIVE"
           big={<>{activeAgents}/{AUTO_MATE_AGENT_COUNT}</>}
-          sub="of your Auto Mate crew"
+          sub={`of your ${productName} crew`}
           onActivate={activate(TILE_TARGETS.agents)}
         />
         {/* Placeholder until the attention queue exists. Deliberately not "0":

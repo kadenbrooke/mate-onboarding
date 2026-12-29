@@ -22,8 +22,12 @@ export const STORY_END_HREF = '/demo/story#8';
 export const TEXT_BACK_SECONDS = 30;
 /** With no text after this long, a sample (marked as one) steps in. */
 export const SAMPLE_AFTER_MS = 60_000;
-/** Status polling: quick at first, then slower, then it stops for good. */
+/** Status polling: quick at first, then slower, then it stops for good. When the
+ *  server says "too many", each wait doubles from the slow one up to the last. */
 export const POLL_FAST_MS = 3_000;
 export const POLL_SLOW_MS = 6_000;
 export const POLL_FAST_COUNT = 40;
 export const POLL_MAX = 100;
+export const POLL_BACKOFF_MAX_MS = 60_000;
+/** How long the next part may take to load before the story stops waiting. */
+export const LEAVE_LIMIT_MS = 8_000;

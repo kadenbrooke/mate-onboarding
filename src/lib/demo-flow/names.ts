@@ -7,8 +7,9 @@
 // labels come from lib/metrics/crew.ts.
 //
 // `key` is the stable id (it matches CREW_AGENTS / capability_key). Never edit
-// a key. The product name is only ever spoken to screen readers: on screen the
-// Auto Mate logo stands in for it.
+// a key. On the demo's own screens the product name is only spoken to
+// screen readers (the Auto Mate logo stands in for it); the demo dashboard's
+// month banner prints it.
 
 export type FlowAgentKey =
   | 'first_responder' | 'cultivator' | 'reputation_builder' | 'command_center' | 'reactivator';

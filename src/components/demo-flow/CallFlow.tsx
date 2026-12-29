@@ -2,15 +2,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, Globe, PaperPlaneTilt, Phone, PhoneX, WarningCircle, Flask,
+  ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone, PhoneX, WarningCircle, Flask,
 } from '@phosphor-icons/react';
 import { sandboxGreeting } from '@/lib/mate/sandbox-agent';
 import { useHydrated } from '@/lib/useHydrated';
 import {
-  POLL_FAST_COUNT, POLL_FAST_MS, POLL_MAX, POLL_SLOW_MS, SAMPLE_AFTER_MS, TEXT_BACK_SECONDS, flowHref,
+  POLL_BACKOFF_MAX_MS, POLL_FAST_COUNT, POLL_FAST_MS, POLL_MAX, POLL_SLOW_MS, SAMPLE_AFTER_MS, TEXT_BACK_SECONDS, flowHref,
 } from '@/lib/demo-flow/steps';
 import { clearSession, loadSession, saveSession, type FlowSession } from '@/lib/demo-flow/store';
-import { safeBusinessName, safeColor, safeLogoUrl, safeText } from '@/lib/demo-flow/untrusted';
+import { safeBusinessName, safeColor, safeText } from '@/lib/demo-flow/untrusted';
 import { BizAvatar, FlowFrame, useFlowKeys } from './FlowChrome';
 import s from './flow.module.css';
 
@@ -69,7 +69,7 @@ function CallScreens() {
       const next: FlowSession = {
         sessionId: data.sessionId,
         demoNumber: typeof data.demoNumber === 'string' ? data.demoNumber : '',
-        businessName: safeBusinessName(data.businessName), logoUrl: null, color: null, shownAt: Date.now(),
+        businessName: safeBusinessName(data.businessName), color: null, shownAt: Date.now(),
       };
       // Saved even if they have skipped ahead meanwhile: the closing screen uses the name.
       saveSession(next);
@@ -94,6 +94,8 @@ function CallScreens() {
 
 function useSkip() {
   const router = useRouter();
+  // Fetched ahead: some phones lose their data connection during a call.
+  useEffect(() => { router.prefetch(STORY); }, [router]);
   return useCallback(() => router.push(STORY), [router]);
 }
 
@@ -180,8 +182,9 @@ function Building({ site }: { site: string }) {
   );
 }
 
-/** Poll the session until its text shows up, it is gone, or the budget is spent.
- *  A hidden tab waits: the prospect is on the phone, and coming back asks at once. */
+/** Poll the session until its text is sent, it is gone, or the budget is spent.
+ *  A hidden tab waits: the prospect is on the phone, and coming back asks at once.
+ *  "Too many" (429) only slows it down, each time by double. */
 function useTextBack(sessionId: string, onView: (v: Record<string, unknown>) => void, onGone: () => void) {
   const handlers = useRef({ onView, onGone });
   useEffect(() => { handlers.current = { onView, onGone }; });
@@ -189,24 +192,30 @@ function useTextBack(sessionId: string, onView: (v: Record<string, unknown>) => 
     let polls = 0;
     let done = false;
     let busy = false;
+    let refused = 0;
+    let notBefore = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const abort = new AbortController();
 
     const poll = async () => {
       clearTimeout(timer);
       if (done || busy || document.hidden) return;
+      // Coming back to the tab must not cut a back-off short.
+      const wait = notBefore - Date.now();
+      if (wait > 0) { timer = setTimeout(poll, wait); return; }
       if (polls >= POLL_MAX) { done = true; return; }
       polls++;
       busy = true;
       try {
         const res = await fetch(`/api/demo/session/${encodeURIComponent(sessionId)}`, { cache: 'no-store', signal: abort.signal });
         if (abort.signal.aborted) return;
-        if (res.status === 400 || res.status === 404 || res.status === 410) { done = true; handlers.current.onGone(); return; }
-        if (res.status === 429) { done = true; return; }
+        if (res.status === 400 || res.status === 404) { done = true; handlers.current.onGone(); return; }
+        refused = res.status === 429 ? refused + 1 : 0;
+        notBefore = refused === 0 ? 0 : Date.now() + Math.min(POLL_SLOW_MS * 2 ** (refused - 1), POLL_BACKOFF_MAX_MS);
         if (res.ok) {
           const view = await res.json();
           if (abort.signal.aborted) return;
-          if (view?.status === 'failed' || view?.text) done = true;
+          if (view?.status === 'failed' || view?.sent) done = true;
           handlers.current.onView(view);
         }
       } catch { /* offline or a blip: the next poll tries again */ } finally {
@@ -223,7 +232,8 @@ function useTextBack(sessionId: string, onView: (v: Record<string, unknown>) => 
 function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () => void }) {
   const skip = useSkip();
   const [session, setSession] = useState(initial);
-  const [text, setText] = useState<string | null>(null);
+  // The text, or `true` when one went out that this page doesn't get to read.
+  const [sent, setSent] = useState<string | true | null>(null);
   const [slow, setSlow] = useState(false);
   useFlowKeys(skip, onReset);
 
@@ -236,24 +246,23 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
     const next = {
       ...initial,
       businessName: safeBusinessName(view.businessName) ?? initial.businessName,
-      logoUrl: safeLogoUrl(view.logoUrl), color: safeColor(view.color),
+      color: safeColor(view.color),
     };
     setSession(next);
     saveSession(next);
-    const sent = safeText(view.text);
-    if (sent) setText(sent);
+    if (view.sent === true) setSent(safeText(view.text) ?? true);
   }, onReset);
 
   const name = session.businessName;
-  const sample = text === null && slow;
-  const shown = text ?? (sample ? sampleText(name) : null);
+  const sample = sent === null && slow;
+  const bubble = sample ? sampleText(name) : typeof sent === 'string' ? sent : null;
 
   return (
     <FlowFrame
       step="call"
       bar={<>
         <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={onReset} aria-label="Start again with another business"><CaretLeft weight="bold" aria-hidden /></button>
-        {shown === null ? (
+        {sent === null && !sample ? (
           <button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button>
         ) : (
           <button type="button" className={s.btn} onClick={skip} aria-label="Next: the story">Next<CaretRight weight="bold" aria-hidden /></button>
@@ -282,8 +291,14 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
           </div>
           <section className={s.phone} aria-label="Phone preview">
             <div className={s.thead}><BizAvatar biz={session} /><b>{name ?? 'Your assistant'}</b></div>
-            <div className={s.thread} aria-live="polite">
-              {shown === null ? (
+            <div className={s.thread} aria-live="polite" tabIndex={0} role="log" aria-label="Text messages">
+              {sent === true ? (
+                <div className={s.check}>
+                  <DeviceMobileSpeaker weight="fill" aria-hidden />
+                  <span>Check your phone</span>
+                  <span className={s.sr}>A text was sent or scheduled. It answers the message you left. It can take a minute to arrive.</span>
+                </div>
+              ) : bubble === null ? (
                 <div className={s.typing} role="img" aria-label="Waiting for the text back"><i /><i /><i /></div>
               ) : (
                 <>
@@ -295,7 +310,7 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
                         : 'This text was sent or scheduled. It can take a minute to reach the phone.'}
                     </span>
                   </span>
-                  <div key={sample ? 'sample' : 'sent'} className={`${s.bub} ${sample ? s.sample : ''}`}>{shown}</div>
+                  <div key={sample ? 'sample' : 'sent'} className={`${s.bub} ${sample ? s.sample : ''}`}>{bubble}</div>
                 </>
               )}
             </div>

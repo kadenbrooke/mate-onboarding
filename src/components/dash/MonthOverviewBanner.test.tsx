@@ -30,6 +30,13 @@ const renderBanner = (
   );
 
 describe('MonthOverviewBanner', () => {
+  it('names the crew Auto Mate for clients, and takes another name only when passed one', () => {
+    renderBanner();
+    expect(screen.getByText('of your Auto Mate crew')).toBeInTheDocument();
+    render(<MonthOverviewBanner overview={overview} sessionId="demo" activeAgents={5} reviewsCollected={0} hoursSaved={1} productName="Renamed" />);
+    expect(screen.getByText('of your Renamed crew')).toBeInTheDocument();
+  });
+
   it('keeps the jobs and leads tiles', () => {
     renderBanner();
     expect(screen.getByText('JOBS COMPLETED')).toBeInTheDocument();

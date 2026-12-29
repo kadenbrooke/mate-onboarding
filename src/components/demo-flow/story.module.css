@@ -14,7 +14,8 @@
 .frame { width: 100%; max-width: 420px; height: 100%; display: flex; flex-direction: column; background: #000; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
 .thead { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #232327; background: #101012; font-size: 16px; font-weight: 700; }
 .av { width: 34px; height: 34px; border-radius: 999px; background: linear-gradient(145deg, #3a3a40, #232327); display: grid; place-items: center; color: var(--or2); flex: none; font-size: 19px; }
-.thread { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 12px 14px; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; }
+.thread { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 14px; overflow-y: auto; font-family: system-ui, -apple-system, sans-serif; }
+.thread > :first-child { margin-top: auto; }
 .bub { max-width: 82%; padding: 8px 12px; border-radius: 18px; font-size: 15px; line-height: 1.3; flex: none; }
 .b { align-self: flex-start; background: #26262a; color: #f2f2f4; border-bottom-left-radius: 6px; }
 .c { align-self: flex-end; background: #0a6fd8; color: #fff; border-bottom-right-radius: 6px; }

@@ -89,16 +89,20 @@
 .how { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 17px; font-weight: 700; }
 .how > svg { font-size: 26px; color: var(--or2); }
 .how .thin { font-size: 16px; color: var(--dim); }
-.avatar { flex: none; width: 48px; height: 48px; border-radius: 14px; border: 2px solid var(--line); background: var(--card2); color: var(--or2); display: grid; place-items: center; overflow: hidden; }
+.avatar { font-size: 24px; font-weight: 700; line-height: 1; flex: none; width: 48px; height: 48px; border-radius: 14px; border: 2px solid var(--line); background: var(--card2); color: var(--or2); display: grid; place-items: center; overflow: hidden; }
 .avatar svg { font-size: 26px; }
-.avatar img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
 
 .phone { flex: 1; min-height: 0; width: 100%; max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; background: #000; border: 1px solid var(--line); border-radius: 24px; overflow: hidden; }
 .thead { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #101012; border-bottom: 1px solid #232327; font-size: 16px; font-weight: 700; }
-.thead .avatar { width: 34px; height: 34px; border-radius: 999px; }
+.thead .avatar { width: 34px; height: 34px; border-radius: 999px; font-size: 16px; }
 .thead .avatar svg { font-size: 18px; }
 .thead b { min-width: 0; font-weight: 700; font-size: 15px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.thread { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; padding: 14px; overflow: hidden; }
+.thread { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow-y: auto; }
+/* Sits at the bottom like a real thread, but a long text scrolls from its start. */
+.thread > :first-child { margin-top: auto; }
+.thread > * { flex: none; }
+.check { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; font-size: 22px; font-weight: 700; animation: rise .45s ease both; }
+.check > svg { font-size: 88px; color: var(--or2); }
 .bub { max-width: 86%; align-self: flex-start; padding: 10px 14px; border-radius: 20px 20px 20px 6px; background: #26262a; color: #f2f2f4; font-family: system-ui, -apple-system, sans-serif; font-size: 16px; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; animation: rise .45s ease both; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
 .bub.sample { border: 2px dashed #6b6b74; background: transparent; }
@@ -113,7 +117,7 @@
 .turn { margin: auto 0; display: flex; flex-direction: column; gap: 20px; }
 .turnTop { display: flex; align-items: center; gap: 16px; }
 .turnTop .h1 { font-size: 27px; -webkit-line-clamp: 5; }
-.turnTop .avatar { width: 60px; height: 60px; border-radius: 18px; }
+.turnTop .avatar { width: 60px; height: 60px; border-radius: 18px; font-size: 30px; }
 .turnTop .avatar svg { font-size: 32px; }
 .pick { border: 0; margin: 0; padding: 0; min-width: 0; }
 .pick legend { padding: 0; margin-bottom: 12px; font-size: 18px; font-weight: 700; color: var(--muted); }
@@ -144,7 +148,8 @@
 .tier.win { background: #23784a; color: #fff; }
 .tier.win svg { color: #fff; }
 .sum { margin-top: 6px; font-size: 52px; line-height: 1; font-weight: 700; letter-spacing: -.03em; color: #23784a; }
-.money .btn { margin-top: 10px; border-color: #141414; color: #141414; }
+/* Next is the way on; looking around is the side door. */
+.quiet { min-height: 44px; padding: 0 16px; border: 0; background: none; color: #5c5c63; font: inherit; font-size: 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 
 .spin { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg) } }
@@ -162,7 +167,7 @@
   .call { flex-direction: row; align-items: center; justify-content: center; gap: 88px; }
   .callSide { width: 460px; gap: 28px; }
   .biz .h1 { font-size: 40px; -webkit-line-clamp: 3; }
-  .biz .avatar { width: 72px; height: 72px; border-radius: 20px; }
+  .biz .avatar { width: 72px; height: 72px; border-radius: 20px; font-size: 36px; }
   .biz .avatar svg { font-size: 38px; }
   .tel { min-height: 88px; font-size: 34px; }
   .tel svg { font-size: 36px; }
@@ -172,7 +177,7 @@
   .thead { padding: 16px 18px 12px; }
   .turn { gap: 40px; }
   .turnTop .h1 { font-size: 52px; -webkit-line-clamp: 3; }
-  .turnTop .avatar { width: 88px; height: 88px; border-radius: 24px; }
+  .turnTop .avatar { width: 88px; height: 88px; border-radius: 24px; font-size: 44px; }
   .turnTop .avatar svg { font-size: 46px; }
   .pick legend { font-size: 22px; margin-bottom: 18px; }
   .tiles { grid-template-columns: repeat(5, 1fr); gap: 16px; }

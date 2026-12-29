@@ -86,10 +86,13 @@ const controlClient = {
 serviceMock.mockReturnValue(dataClient);
 controlServiceMock.mockReturnValue(controlClient);
 
-async function renderPage(access: 'member' | 'demo' | 'internal') {
+async function renderPage(access: 'member' | 'demo' | 'internal', flow?: string) {
   accessMock.mockResolvedValue(access);
   dashboardProps.value = null;
-  const element = await DashPage({ params: Promise.resolve({ sessionId: 'fake-session' }) }) as unknown as {
+  const element = await DashPage({
+    params: Promise.resolve({ sessionId: 'fake-session' }),
+    ...(flow === undefined ? {} : { searchParams: Promise.resolve({ flow }) }),
+  }) as unknown as {
     props: Record<string, unknown>;
   };
   return element.props;
@@ -109,6 +112,26 @@ describe('dash page partner payload gate', () => {
     const returns = props.returns as { partner: { shareCents: number }; rows: Array<Record<string, unknown>> };
     expect(returns.partner.shareCents).toBe(7500);
     expect(returns.rows[0]).toMatchObject({ owner: 'partner', partner_collected_in_window_cents: 50000 });
+  });
+});
+
+describe('dash page opened from the sales demo (?flow=1)', () => {
+  it.each(['member', 'internal'] as const)('changes nothing about a real client\'s dashboard for %s access', async access => {
+    const plain = await renderPage(access);
+    const withFlow = await renderPage(access, '1');
+    expect(withFlow).toMatchObject({ isDemo: false, flowFocus: false });
+    // `now` is the render clock.
+    expect({ ...withFlow, now: 0 }).toEqual({ ...plain, now: 0 });
+  });
+
+  it('highlights the money view on the public demo only when asked', async () => {
+    Object.assign(session, { is_demo: true });
+    try {
+      expect(await renderPage('demo', '1')).toMatchObject({ isDemo: true, flowFocus: true });
+      expect(await renderPage('demo')).toMatchObject({ isDemo: true, flowFocus: false });
+    } finally {
+      Object.assign(session, { is_demo: false });
+    }
   });
 });
 

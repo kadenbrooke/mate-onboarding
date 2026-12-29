@@ -38,7 +38,7 @@ import { MovableDashGrid, type MovableCard } from './MovableDashGrid';
 import { SortableStack, type StackItem } from './SortableStack';
 import { SetupChecklist } from './SetupChecklist';
 import type { DashData } from './types';
-import { FLOW_AGENT_NAMES } from '@/lib/demo-flow/names';
+import { FLOW_AGENT_NAMES, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
 import { MONEY_CARD_ID, MoneySpotlight } from '@/components/demo-flow/MoneySpotlight';
 import { ZONE_LABELS, ZONE_DESCRIPTIONS, type ZoneId, type ZoneLock } from '@/lib/dash/locks';
 import type { SectionLock } from './Card';
@@ -318,6 +318,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
           reviewsCollected={glance.reviewsCollected}
           hoursSaved={hero.hoursSaved}
           hideNeedsAttention={isDemo}
+          productName={isDemo ? FLOW_PRODUCT_NAME : undefined}
         />
         <HeroStrip
           {...hero}
@@ -360,6 +361,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
                   reviewsCollected={glance.reviewsCollected}
                   hoursSaved={hero.hoursSaved}
                   hideNeedsAttention={isDemo}
+                  productName={isDemo ? FLOW_PRODUCT_NAME : undefined}
                   variant="mobile"
                   onSelectView={switchView}
                 />

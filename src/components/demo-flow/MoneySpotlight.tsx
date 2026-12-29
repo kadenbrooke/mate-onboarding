@@ -49,7 +49,7 @@ export function MoneySpotlight({ reactivation }: { reactivation: Reactivation })
             <div className={s.sum} aria-label={`$${Math.round(recovered_cents / 100).toLocaleString('en-US')} recovered`}>
               ${Math.round(recovered_cents / 100).toLocaleString('en-US')}
             </div>
-            <button type="button" className={`${s.btn} ${s.ghost}`} onClick={explore} aria-label="Explore the full dashboard">Explore</button>
+            <button type="button" className={s.quiet} onClick={explore} aria-label="Explore the full dashboard">Explore</button>
           </section>
         </div>
       )}
