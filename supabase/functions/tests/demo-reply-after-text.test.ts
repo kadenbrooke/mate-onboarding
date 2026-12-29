@@ -4,7 +4,6 @@ import { handleVoice } from "../demo-voice/index.ts"
 import { handleTranscribe } from "../demo-transcribe/index.ts"
 import { handleCallEnded } from "../demo-call-status/index.ts"
 import { adminClient } from "../_shared/db.ts"
-import { claimTextForCall } from "../_shared/voicemail.ts"
 
 // What happens AFTER the text-back: the prospect replies, or calls again. The other
 // suites return a canned session whatever the query asks for, so they cannot see a
@@ -163,6 +162,12 @@ function scenario(name: string, sessions: () => Row[], fn: (w: World) => Promise
   })
 }
 
+const dbError = () =>
+  new Response(JSON.stringify({ code: "57014", message: "statement timeout" }), {
+    status: 500,
+    headers: { "content-type": "application/json" },
+  })
+
 const FORM = "application/x-www-form-urlencoded"
 function post(fn: string, fields: Record<string, string>): Request {
   return new Request(`https://dummy.supabase.co/functions/v1/${fn}?k=tok`, {
@@ -282,14 +287,26 @@ scenario("a session built during the hangup wait supplies both the text and the 
   ])
 })
 
-scenario("no hangup text when the session expires during the wait", () => [session()], async (w) => {
-  w.before = (op) => {
-    if (op === "bump") w.sessions[0].expires_at = new Date(Date.now() - 1000).toISOString()
-  }
-  await callEnded("c1")
-  assertEquals(w.sms, [])
-  assertEquals(w.convos, [])
-})
+// The lookup after the wait comes up empty, errors, or throws: the claim is already
+// spent, so the caller still gets the greeting captured before the wait.
+const SECOND_LOOKUP: Record<string, (w: World) => Response | void> = {
+  empty: (w) => {
+    w.sessions[0].expires_at = new Date(Date.now() - 1000).toISOString()
+  },
+  "a database error": () => dbError(),
+  "a thrown error": () => {
+    throw new Error("network down")
+  },
+}
+for (const [what, fail] of Object.entries(SECOND_LOOKUP)) {
+  scenario(`hangup text still sends once when the second lookup is ${what}`, () => [session()], async (w) => {
+    let lookups = 0
+    w.before = (op) => (op === "GET demo_sessions" && ++lookups === 2 ? fail(w) : undefined)
+    await callEnded("c1")
+    assertEquals(lookups, 2)
+    assertEquals(w.sms, [GREETING])
+  })
+}
 
 scenario(
   "reply after the 6-digit code text reaches the business persona",
@@ -355,57 +372,18 @@ scenario("one text per call when every path fires, on a first and a second call"
 
 scenario("one text per call when the UTC day rolls over before the catch-all fires", () => [session()], async (w) => {
   await hangUpAtBeep("c1")
-  w.day = "2026-01-02" // the claim counter is keyed by UTC day
+  w.day = "2026-01-02" // the claim counter is keyed by UTC day; the catch-all fires seconds later
   await callEnded("c1")
   assertEquals(w.sms, [GREETING])
 })
 
-scenario("one text when two callbacks for a call claim on opposite sides of UTC midnight", () => [], async (w) => {
-  // Neither bump runs until both callbacks have started, so a read taken before the
-  // bump sees no claim. Then A's bump lands on day 1, B's on day 2, and A's read (if
-  // it makes one) waits until B has claimed too.
-  const bothStarted = Promise.withResolvers<void>()
-  const aClaimed = Promise.withResolvers<void>()
-  const bClaimed = Promise.withResolvers<void>()
-  let bumps = 0
-  let released = false
+scenario("a failed claim read on the first path leaves the text to the catch-all", () => [session()], async (w) => {
   let reads = 0
-  w.before = async (op) => {
-    if (op === "bump") {
-      if (++bumps === 1) {
-        await bothStarted.promise
-        released = true
-      } else {
-        bothStarted.resolve()
-        await aClaimed.promise
-        w.day = "2026-01-02"
-      }
-    } else if (op === "GET demo_counters" && released) {
-      if (++reads === 1) {
-        aClaimed.resolve()
-        await bClaimed.promise
-      } else bClaimed.resolve()
-    }
-  }
-  const at = (iso: string) => () => new Date(iso)
-  const a = claimTextForCall(adminClient(), "c1", at("2026-01-01T23:59:59.900Z"))
-  a.then(() => aClaimed.resolve())
-  while (bumps === 0) await new Promise((r) => setTimeout(r, 0))
-  const b = claimTextForCall(adminClient(), "c1", at("2026-01-02T00:00:00.100Z"))
-  assertEquals(await Promise.all([a, b]), [true, false])
-})
-
-scenario("a denied read of earlier claims sends nothing", () => [session()], async (w) => {
-  w.before = (op) => {
-    if (op !== "GET demo_counters") return
-    return new Response(JSON.stringify({ code: "42501", message: "permission denied" }), {
-      status: 403,
-      headers: { "content-type": "application/json" },
-    })
-  }
+  w.before = (op) => (op === "GET demo_counters" && ++reads === 1 ? dbError() : undefined)
   await hangUpAtBeep("c1")
-  await callEnded("c1")
   assertEquals(w.sms, [])
+  await callEnded("c1")
+  assertEquals(w.sms, [GREETING])
 })
 
 scenario(

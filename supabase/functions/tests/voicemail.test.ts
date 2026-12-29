@@ -93,12 +93,12 @@ Deno.test("VM instruction has no em dash", () => {
 
 // --- claimTextForCall: the EXACTLY-ONE-TEXT idempotency guard ---
 
-/** The claim's read-back of every day's claims, answering "only yours". */
-const onlyOwnClaim = () => {
+/** The claim's "already claimed on an earlier day?" read, answering "no". */
+const noEarlierClaim = () => {
   const query = {
     select: () => query,
     eq: () => query,
-    then: (done: (v: unknown) => unknown) => done({ data: [{ day: "2026-01-01" }], error: null }),
+    limit: () => Promise.resolve({ data: [], error: null }),
   }
   return query
 }
@@ -112,7 +112,7 @@ const onlyOwnClaim = () => {
 function fakeSupabaseWithCounter() {
   const counts = new Map<string, number>()
   const client = {
-    from: onlyOwnClaim,
+    from: noEarlierClaim,
     rpc(_name: string, args: { p_scope: string; p_key: string; p_cap: number }) {
       const k = `${args.p_scope}:${args.p_key}`
       const n = counts.get(k) ?? 0
@@ -151,7 +151,7 @@ Deno.test("claimTextForCall: missing call id fails closed (no send)", async () =
 
 Deno.test("claimTextForCall: DB error fails closed (guards spend)", async () => {
   const errClient = {
-    from: onlyOwnClaim,
+    from: noEarlierClaim,
     rpc() {
       return Promise.resolve({ data: null, error: { message: "boom" } })
     },

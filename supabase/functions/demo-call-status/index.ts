@@ -97,10 +97,11 @@ export async function handleCallEnded(
     },
     {
       // Look the session up again: the prospect may have built a demo for another
-      // business during the wait, and that persona is the one that will answer.
+      // business during the wait, and that persona is the one that will answer. The
+      // claim is already spent, so if the lookup fails or finds nothing, use the
+      // session from before the wait rather than leave the caller with no text.
       send: async (to, fallback) => {
-        const current = await findReadyByPhone(supabase, to)
-        if (!current) return false // expired meanwhile: same as an unknown caller
+        const current = (await findReadyByPhone(supabase, to).catch(() => null)) ?? session
         const greeting = current.fr_config?.greeting ?? fallback
         if (!(await sendGuarded(supabase, to, greeting))) return false
         // Add the text to this session's thread so a reply continues from it. A thread
