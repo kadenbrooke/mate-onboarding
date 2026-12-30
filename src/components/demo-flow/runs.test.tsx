@@ -112,7 +112,7 @@ describe('late answers', () => {
       await open('call'); await submit('alpha.com');
       await open('call'); await submit('beta.com');
       await settle(() => builds[0](late));
-      expect(screen.getByText('beta.com')).toBeInTheDocument();
+      expect(screen.getByRole('heading')).toHaveTextContent('beta.com');
       await settle(() => builds[1](built('Beta')));
       expect(loadSession()?.businessName).toBe('Beta');
       expect(document.body.textContent).not.toMatch(/Alpha/);

@@ -7,9 +7,9 @@ import {
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
 import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
-import { AGENT_ICONS, FlowFrame } from './FlowChrome';
+import { AGENT_ICONS, FlowFrame, nameSize } from './FlowChrome';
 import { markEntry, resumeOnArrival } from '@/lib/demo-flow/store';
-import { canMove, EASE, handOff, SPRING } from './motion';
+import { canMove, EASE, handOff, morph, SPRING, takeReplay } from './motion';
 import { Phone } from './Phone';
 import { Stairs } from './Stairs';
 import { useCheckedPush } from './useCheckedPush';
@@ -33,22 +33,31 @@ type Scene = {
   done: number; on: number;
   /** Where Jordan stands on the line: 0 is before the first agent. */
   at: number; thread: 'j' | 'd' | null;
+  /** When the scene's cause lands, in seconds. The board keeps what it said until then. */
+  land?: number;
 };
 
+// The nine bookings: when the first leaves the list for the board, the gap between
+// them, how long each is in the air, and when the last one is down.
+const FLY_AT = 1.8;
+const FLY_GAP = 0.1;
+const FLY_TIME = 0.6;
+const FLOWN = FLY_AT + 8 * FLY_GAP + FLY_TIME;
+
 const SCENES: Scene[] = [
-  { title: 'One lead', done: 0, on: -1, at: 0, thread: null,
+  { title: 'Jordan Ellis', done: 0, on: -1, at: 0, thread: null,
     say: `${FLOW_PRODUCT_NAME} demo. Follow one made-up lead, Jordan Ellis, through Bramblecrest Pest Control, a made-up Utah pest-control company. Tap, swipe or use the arrow keys to move.`,
     d: { leads: 0, resp: null, booked: 0, rev: 0, revs: 0 } },
-  { title: NAME.first_responder, done: 0, on: 0, at: 1, thread: 'j',
+  { title: NAME.first_responder, done: 0, on: 0, at: 1, thread: 'j', land: 1.05,
     say: `Jordan calls and nobody answers. ${NAME.first_responder} texts back in 47 seconds and qualifies the job: ants in a house in Lehi.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
   { title: NAME.cultivator, done: 1, on: 1, at: 2, thread: 'j',
     say: `Jordan goes quiet. ${NAME.cultivator} follows up on days 2, 4 and 6. Jordan replies on day 7.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
-  { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j',
+  { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j', land: 1.15,
     say: 'Jordan is booked for Thursday at 9 AM. The job lands on the calendar and $349 lands on the dashboard.',
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0 } },
-  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j',
+  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: 2.4,
     say: `After the job, ${NAME.reputation_builder} asks Jordan for a rating. 4 or 5 stars goes to Google. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars and lands on Google.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
   { title: NAME.command_center, done: 3, on: 3, at: 4, thread: null,
@@ -57,7 +66,7 @@ const SCENES: Scene[] = [
   { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd',
     say: `${NAME.reactivator} texts an old customer list: 240 past customers who have not booked in over a year.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
-  { title: NAME.reactivator, done: 5, on: -1, at: 4, thread: 'd',
+  { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd', land: FLOWN,
     say: '31 past customers reply and 9 book. Booked jobs rise to 10 and revenue rises to $3,490.',
     d: { leads: 1, resp: 47, booked: 10, rev: 3490, revs: 1 } },
 ];
@@ -72,23 +81,27 @@ type Bubble = { t: 'j' | 'd'; from: number; who: 'b' | 'c'; d: number; gap?: boo
 const BUBBLES: Bubble[] = [
   { t: 'j', from: 1, who: 'b', d: 0.7, text: "Hi, this is Bramblecrest Pest Control. Sorry we missed your call! What's bugging you?" },
   { t: 'j', from: 1, who: 'c', d: 1.7, text: 'Ants. All over the kitchen.' },
-  { t: 'j', from: 1, who: 'b', d: 2.9, text: 'Ugh, sorry! House or apartment, and about how big?' },
-  { t: 'j', from: 1, who: 'c', d: 4.0, text: 'House in Lehi, around 2,000 sq ft.' },
-  { t: 'j', from: 1, who: 'b', d: 5.1, text: 'Got it. We can come Thu 9am or Fri 1pm. Want one?' },
-  { t: 'j', from: 2, who: 'b', d: 0.7, gap: true, day: 2, text: 'Hi Jordan, still seeing ants? Thu 9am is still open.' },
-  { t: 'j', from: 2, who: 'b', d: 1.6, gap: true, day: 4, text: 'Most kitchen ant jobs take one visit. Want us to swing by?' },
-  { t: 'j', from: 2, who: 'b', d: 2.5, gap: true, day: 6, text: "Last check-in, no pressure. Reply YES and we'll lock it in." },
-  { t: 'j', from: 2, who: 'c', d: 3.6, gap: true, day: 7, text: 'Sorry, crazy week! Is Thursday still open?' },
+  { t: 'j', from: 1, who: 'b', d: 2.9, text: 'Ugh, sorry! House or apartment?' },
+  { t: 'j', from: 1, who: 'c', d: 4.0, text: 'House in Lehi.' },
+  { t: 'j', from: 1, who: 'b', d: 5.1, text: 'Got it. Thu 9am or Fri 1pm?' },
+  { t: 'j', from: 2, who: 'b', d: 0.7, gap: true, day: 2, text: 'Still seeing ants? Thu 9am is open.' },
+  { t: 'j', from: 2, who: 'b', d: 1.6, gap: true, day: 4, text: 'Most ant jobs take one visit.' },
+  { t: 'j', from: 2, who: 'b', d: 2.5, gap: true, day: 6, text: 'Last check-in. Reply YES to book.' },
+  { t: 'j', from: 2, who: 'c', d: 3.6, gap: true, day: 7, text: 'Crazy week! Is Thu still open?' },
   { t: 'j', from: 3, who: 'b', d: 0.8, text: "It is! You're booked: Thu 9:00 AM. Your tech is Sam." },
   { t: 'j', from: 3, who: 'c', d: 1.8, text: 'Perfect, thank you!' },
   { t: 'j', from: 3, who: 'b', d: 2.8, text: "We'll text when Sam is on the way." },
   { t: 'j', from: 4, who: 'b', d: 0.8, gap: true, text: 'Hope the ants are gone, Jordan! How did Sam do?', stars: 'ask' },
   { t: 'j', from: 4, who: 'c', d: 2.0, stars: 'five' },
-  { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Would you share that on Google? It helps a ton.', link: 'Leave a review' },
-  { t: 'd', from: 6, who: 'b', d: 0.9, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months since your last treatment and spiders are moving in for winter. Want us to stop by?" },
-  { t: 'd', from: 7, who: 'c', d: 0.6, text: 'Yes please! Is next Tuesday open?' },
-  { t: 'd', from: 7, who: 'b', d: 1.7, text: "It is. You're booked Tue 10:00 AM. See you then, Dana!" },
+  { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Share it on Google?', link: 'Leave a review' },
+  { t: 'd', from: 6, who: 'b', d: 0.9, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months, and spiders move in for winter. Want a visit?" },
+  { t: 'd', from: 7, who: 'c', d: 0.6, text: 'Yes please! Is Tuesday open?' },
+  { t: 'd', from: 7, who: 'b', d: 1.7, text: "You're booked: Tue 10:00 AM." },
 ];
+
+/** When the replies, and then the bookings, are all in: their count shows then. */
+const REPLIED_AT = 0.8;
+const BOOKED_AT = 1.4;
 
 // The old customer list, one mark per customer: 240 texted, 31 replied (22
 // squares), 9 of those booked (diamonds). A fixed pseudo-random spread.
@@ -103,14 +116,9 @@ const DOTS = (() => {
   return Array.from({ length: total }, (_, q) => {
     const i = picks.indexOf(q);
     const kind = i < 0 ? 'sent' : i < 9 ? 'booked' : 'replied';
-    return { kind, out: 0.15 + q * 0.0045, back: i < 0 ? 0 : i < 9 ? 1 + i * 0.06 : 0.2 + (i - 9) * 0.03 };
+    return { kind, out: 0.15 + q * 0.0045, back: i < 0 ? 0 : i < 9 ? BOOKED_AT - 0.5 + i * 0.04 : 0.1 + (i - 9) * 0.02 };
   });
 })();
-/** When the first of the nine bookings leaves the list for the board, and the gap between them. */
-const FLY_AT = 1.9;
-const FLY_GAP = 0.1;
-const FLY_TIME = 0.6;
-
 const delay = (d: number) => ({ '--d': `${d.toFixed(2)}s` }) as CSSProperties;
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
@@ -140,13 +148,23 @@ function StoryPlayer() {
   useLayoutEffect(() => {
     const at = sceneFromHash();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the address, before the first paint
-    setPrev(at);
+    setPrev(takeReplay() && at > 0 ? at - 1 : at);
     setCur(at);
   }, []);
+
+  const stage = useRef<HTMLElement>(null);
+  // The conversation can be scrolled, so it can have the focus, and some scenes
+  // have none. The focus then goes to the scene, not to the top of the page.
+  const focusInside = useRef(false);
+  useLayoutEffect(() => {
+    if (focusInside.current && !stage.current?.contains(document.activeElement)) stage.current?.focus({ preventScroll: true });
+    focusInside.current = false;
+  }, [cur]);
 
   const go = useCallback((i: number) => {
     const to = Math.max(0, Math.min(LAST, i));
     if (to === cur) return;
+    focusInside.current = !!stage.current?.contains(document.activeElement);
     cancel(); // moving inside the story means staying in it
     setPrev(cur);
     setCur(to);
@@ -154,12 +172,13 @@ function StoryPlayer() {
   }, [cur, cancel]);
 
   // Only the Back button returns to this prospect's call; the step marker starts over.
-  const stage = useRef<HTMLElement>(null);
   const leave = useCallback((key: FlowStepKey, isBack = false) => {
     resumeOnArrival(isBack);
-    handOff(key === 'dashboard' ? stage.current?.querySelector('[data-board]') ?? null : null);
+    // The dashboard picks up the story's last board, so only the last scene hands it over.
+    const board = key === 'dashboard' && cur === LAST ? stage.current?.querySelector('[data-board]') : null;
+    handOff(board ?? null, SCENES[LAST].d.rev, SCENES[LAST - 1].d.rev);
     void push(flowHref(key));
-  }, [push]);
+  }, [push, cur]);
 
   const next = useCallback(() => (cur < LAST ? go(cur + 1) : leave('dashboard')), [cur, go, leave]);
   const back = useCallback(() => (cur > 0 ? go(cur - 1) : leave('call', true)), [cur, go, leave]);
@@ -197,7 +216,14 @@ function StoryPlayer() {
 
   const closeOffline = useCallback(() => setOfflineEnd(false), []);
   const leaveOffline = useCallback((key: FlowStepKey) => { setOfflineEnd(false); leave(key); }, [leave]);
-  if (offlineEnd) return <YourTurn onBack={closeOffline} onLeave={leaveOffline} />;
+  const replayOffline = (n: number) => {
+    setOfflineEnd(false);
+    takeReplay();
+    setPrev(n - 2);
+    setCur(n - 1);
+    markEntry(`#${n}`);
+  };
+  if (offlineEnd) return <YourTurn onBack={closeOffline} onLeave={leaveOffline} onReplay={replayOffline} />;
 
   // Going back shows a scene as it ended.
   const moving = forward || (cur === 0 && prev === 0);
@@ -206,6 +232,10 @@ function StoryPlayer() {
       step="story" onLeave={leave}
       bar={<>
         <button type="button" className={`${f.btn} ${f.ghost} ${f.round}`} onClick={back} aria-label={cur === 0 ? 'Back to your call' : 'Previous scene'}><CaretLeft weight="bold" aria-hidden /></button>
+        {/* On a phone the marks only show the place: too close together to be buttons. */}
+        <span className={s.place} aria-hidden data-place>
+          {SCENES.map((_, i) => <i key={i} className={i === cur ? s.sceneOn : i < cur ? s.sceneDone : undefined} />)}
+        </span>
         <div className={s.scenes}>
           {SCENES.map((x, i) => (
             <button
@@ -222,10 +252,10 @@ function StoryPlayer() {
       </>}
     >
       {/* Tapping the stage is a shortcut; the buttons and keys do the same job. */}
-      <main ref={stage} className={s.stage} onPointerDown={onDown} onPointerUp={onUp} onClick={onTap} data-scene={cur + 1} data-still={moving ? undefined : ''}>
+      <main ref={stage} tabIndex={-1} className={s.stage} onPointerDown={onDown} onPointerUp={onUp} onClick={onTap} data-scene={cur + 1} data-still={moving ? undefined : ''}>
         <section className={s.panel}>
           <Line scene={scene} />
-          <h1 key={`t${cur}`} className={`${f.h1} ${s.title}`}>{scene.title}</h1>
+          <Title key={`t${cur}`} cur={cur} />
           <ScenePicture key={cur} cur={cur} />
         </section>
         {cur !== 5 && <PhoneScreen cur={cur} forward={forward} />}
@@ -237,6 +267,18 @@ function StoryPlayer() {
   );
 }
 
+/** A title that names the outcome comes with it; the last one stays up until then. */
+function Title({ cur }: { cur: number }) {
+  const { title, land } = SCENES[cur];
+  const early = title === 'Booked' ? SCENES[cur - 1].title : null;
+  return (
+    <h1 className={`${f.h1} ${s.title} ${early ? s.late : ''}`} style={{ ...nameSize(title), ...(early ? delay(land!) : null) }}>
+      <span>{title}</span>
+      {early && <span className={s.was} style={nameSize(early)} aria-hidden>{early}</span>}
+    </h1>
+  );
+}
+
 /** The five agents on one line, and Jordan moving along it from scene to scene. */
 function Line({ scene }: { scene: Scene }) {
   return (
@@ -244,7 +286,7 @@ function Line({ scene }: { scene: Scene }) {
       className={s.line} role="img"
       aria-label={`Agents: ${FLOW_AGENTS.map((a, k) => `${a.name} ${k === scene.on ? 'working now' : k < scene.done ? 'done' : 'waiting'}`).join(', ')}`}
     >
-      <span className={f.railLine}><i style={{ transform: `scaleX(${scene.done === FLOW_AGENTS.length ? 1 : scene.at / 5})` }} /></span>
+      <span className={f.railLine}><i style={{ transform: `scaleX(${scene.on === FLOW_AGENTS.length - 1 ? 1 : scene.at / 5})` }} /></span>
       {FLOW_AGENTS.map((a, k) => {
         const A = AGENT_ICONS[a.key];
         return <span key={a.key} style={{ left: `${(k + 1) * 20}%` }} className={`${f.stop} ${k === scene.on ? f.stopOn : k < scene.done ? f.stopDone : ''}`}><A weight="bold" /></span>;
@@ -263,7 +305,7 @@ function ScenePicture({ cur }: { cur: number }) {
     case 0: return (
       <div className={`${s.x} ${s.meet}`} role="group" aria-label={`Jordan Ellis, a made-up lead. Five agents work as one crew: ${FLOW_AGENTS.map(a => a.name).join(', ')}`}>
         <span className={`${s.face} ${s.pop}`} style={delay(0.15)} aria-hidden>J</span>
-        <p>Jordan Ellis<small>(801) 555-0142</small></p>
+        <p>(801) 555-0142</p>
       </div>
     );
     case 1: return (
@@ -273,22 +315,26 @@ function ScenePicture({ cur }: { cur: number }) {
           <span className={s.run}><i className={s.fill} /><span className={s.runner}><b /></span></span>
           <Disc i={ChatCircle} on d={0.75} />
         </div>
-        <strong className={s.huge}>47s</strong>
+        <strong className={`${s.huge} ${s.pop}`} style={delay(0.8)}>47s</strong>
       </div>
     );
     case 2: return (
       <div className={s.x} role="img" aria-label="Jordan goes quiet after day 1. Follow-ups go out on days 2, 4 and 6. Jordan replies on day 7.">
-        <div className={s.days}>
-          <span className={s.sun} />
-          {[0, 0.7, null, 1.6, null, 2.5, 3.6].map((d, i) => {
-            const D = i === 0 ? Check : i === 6 ? ChatCircle : PaperPlaneTilt;
-            return (
-              <span key={i} className={`${s.day} ${i === 6 ? s.reply : d === null ? '' : s.sent}`}>
-                {d !== null && <span className={s.pop} style={delay(i === 0 ? 0 : d)}><D weight="bold" /></span>}
-                <small>{i + 1}</small>
-              </span>
-            );
-          })}
+        <div className={s.week}>
+          <b>Day</b>
+          <div className={s.days}>
+            {/* Every day starts blank. It is marked when its text lands on the phone. */}
+            {[0, 0.7, null, 1.6, null, 2.5, 3.6].map((d, i) => {
+              const D = i === 0 ? Check : i === 6 ? ChatCircle : PaperPlaneTilt;
+              return (
+                <span key={i} className={s.day}>
+                  {i + 1}
+                  {d !== null && <span className={`${s.mark} ${i === 6 ? s.reply : ''} ${i === 0 ? '' : s.pop}`} style={delay(d)}>{i + 1}<D weight="bold" /></span>}
+                </span>
+              );
+            })}
+            <span className={s.sun} />
+          </div>
         </div>
       </div>
     );
@@ -296,7 +342,7 @@ function ScenePicture({ cur }: { cur: number }) {
       <div className={s.x} role="img" aria-label="Booked on the calendar: Thursday at 9 AM">
         <div className={s.cal}>
           <span>Thu</span><strong>9am</strong>
-          <span className={`${s.stamp} ${s.pop}`} style={delay(0.8)}><Check weight="bold" /></span>
+          <span className={`${s.stamp} ${s.pop}`} style={delay(0.95)}><Check weight="bold" /></span>
         </div>
       </div>
     );
@@ -305,11 +351,13 @@ function ScenePicture({ cur }: { cur: number }) {
         <div className={s.fork}>
           <span className={s.rated}>{[0, 1, 2, 3, 4].map(i => <Star key={i} className={s.pop} style={delay(2 + i * 0.09)} weight="fill" />)}</span>
           <svg className={s.split} viewBox="0 0 400 88" preserveAspectRatio="none">
-            <path d="M200 0C200 52 96 34 96 88" />
             <path className={s.off} d="M200 0C200 52 304 34 304 88" />
+            <path className={s.off} d="M200 0C200 52 96 34 96 88" />
+            <path className={s.took} d="M200 0C200 52 96 34 96 88" />
           </svg>
           <span className={s.ball}><b /></span>
-          <span className={s.out}><GoogleLogo weight="bold" />Google<small>4-5<Star weight="fill" /></small></span>
+          {/* Google lights when the five stars get there. */}
+          <span className={`${s.out} ${s.outOn}`}><GoogleLogo weight="bold" />Google<small>4-5<Star weight="fill" /></small></span>
           <span className={`${s.out} ${s.outOff}`}><User weight="bold" />Owner<small>1-3<Star weight="fill" /></small></span>
         </div>
       </div>
@@ -327,16 +375,23 @@ function ScenePicture({ cur }: { cur: number }) {
     );
     default: return (
       <div className={s.x}>
-        <div className={s.count} role="img" aria-label={cur === 6 ? '240 past customers on the old list. Texts go out to all 240.' : '31 customers reply and 9 jobs get booked'}>
-          {cur === 6
-            ? <strong className={s.huge}>240</strong>
-            : <><span><i className={s.replied} /><strong>31</strong></span><span className={s.pop} style={delay(1)}><i className={s.booked} /><strong>9</strong></span></>}
+        <div className={s.count} role="img" aria-label={cur === 6 ? '240 past customers on the old list. Texts go out to all 240.' : 'Of the 240 texted, 31 replied and 9 booked.'}>
+          <span><strong>240</strong><small><i className={s.texted} />texted</small></span>
+          {cur === LAST && <>
+            <span className={s.pop} style={delay(REPLIED_AT)}><strong>31</strong><small><i className={s.replied} />replied</small></span>
+            <span className={s.pop} style={delay(BOOKED_AT)}><strong>9</strong><small><i className={s.booked} />booked</small></span>
+          </>}
         </div>
-        <div className={s.crowd} role="img" aria-label="Old customer list: one mark per customer, 240 in all. Circle: texted. Square: replied (22). Diamond: replied and booked (9). 31 replied in all.">
+        <div
+          className={s.crowd} role="img"
+          aria-label={cur === 6
+            ? 'Old customer list: one mark per customer, 240 in all, each one texted.'
+            : 'The same 240 customers. Circle: texted. Square: replied (22). Diamond: replied and booked (9). 31 replied in all.'}
+        >
           {DOTS.map((x, i) => (
             <i
               key={i} style={delay(cur === 6 ? x.out : x.back)} data-booked={cur === LAST && x.kind === 'booked' ? '' : undefined}
-              className={cur === 6 ? s.texted : x.kind === 'sent' ? s.quiet : `${s[x.kind]} ${s.wake}`}
+              className={cur === 6 ? `${s.texted} ${s.send}` : x.kind === 'sent' ? s.quiet : `${s[x.kind]} ${s.wake}`}
             />
           ))}
         </div>
@@ -345,7 +400,8 @@ function ScenePicture({ cur }: { cur: number }) {
   }
 }
 
-/** The nine bookings leave the list and land on the board, one step each. */
+/** The nine bookings leave the list and land on the board, one step each. Both
+ *  ends are measured where they rest: nothing slides the list or the steps. */
 function Flight({ stage }: { stage: RefObject<HTMLElement | null> }) {
   const sky = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -363,8 +419,8 @@ function Flight({ stage }: { stage: RefObject<HTMLElement | null> }) {
       const at = (x: number, y: number, size: number) => `translate(${x}px, ${y}px) rotate(45deg) scale(${size})`;
       return bird.animate([
         { transform: at(a.x, a.y + a.h / 2, 1), opacity: 1, easing: 'cubic-bezier(.4, 0, .6, 1)' },
-        { transform: at((a.x + b.x) / 2, Math.min(a.y, b.y) - 24, 1.5), opacity: 1, easing: 'cubic-bezier(.4, 0, .8, 1)' },
-        { transform: at(b.x, b.y, 1), opacity: 1 },
+        { transform: at((a.x + b.x) / 2, (a.y + a.h / 2 + Math.min(a.y, b.y)) / 2 - 12, 1.5), opacity: 1, easing: 'cubic-bezier(.4, 0, .8, 1)' },
+        { transform: at(b.x, b.y + b.h - 3, 1), opacity: 1 },
       ], { duration: FLY_TIME * 1000, delay: (FLY_AT + i * FLY_GAP) * 1000 });
     });
     return () => { birds.forEach(b => b.cancel()); layer.replaceChildren(); };
@@ -463,10 +519,15 @@ function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
   }, [cur, forward]);
   return (
     <div className={s.phone}>
-      <span className={s.wire} key={cur} aria-hidden><i /></span>
+      {/* The call, and each text the agents send, goes to the phone. The last scene is a reply. */}
+      <span className={s.wire} key={cur} aria-hidden>{cur !== LAST && <i />}</span>
       <Phone label="Customer's phone" avatar={<span className={f.avatar} aria-hidden><Bug weight="bold" /></span>} name="Bramblecrest" big={cur === 0}>
         {cur === 0 ? (
-          <div className={s.calling}><span role="img" aria-label="Incoming call from Jordan Ellis, (801) 555-0142, a made-up lead"><PhoneIcon weight="bold" /></span></div>
+          <div className={s.calling} role="img" aria-label="Jordan Ellis, (801) 555-0142, a made-up lead, calls Bramblecrest. It rings and nobody answers.">
+            <span className={s.ringing}><PhoneIcon weight="bold" /></span>
+            <span className={s.missed}><PhoneX weight="bold" /></span>
+            <b>Missed call</b>
+          </div>
         ) : thread && (
           <div className={s.threadBox}>
             <div ref={box} className={s.thread} role="log" aria-label="Text messages" tabIndex={0}>
@@ -474,7 +535,7 @@ function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
                 {BUBBLES.map((b, i) => b.t === thread && b.from <= cur && (
                   <div
                     key={i} data-who={b.who} data-at={b.from === cur ? b.d : undefined}
-                    className={`${s.msg} ${b.who === 'b' ? s.b : s.c} ${b.gap ? s.gap : ''}`}
+                    className={`${s.msg} ${b.who === 'b' ? s.b : s.c} ${b.gap ? s.gap : ''} ${b.day ? s.dated : ''}`}
                   >
                     {b.day && <small aria-label={`Day ${b.day}`}><CalendarBlank weight="bold" aria-hidden />{b.day}</small>}
                     <div className={`${f.bub} ${b.who === 'c' ? f.mine : ''}`}>
@@ -494,61 +555,74 @@ function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
   );
 }
 
-/** The board is a different size in some scenes. It slides from where it was, and
- *  opens like a window when it grows: its numbers keep their shape throughout. */
-function useGlide(board: RefObject<HTMLElement | null>, scene: number) {
+/** The board changes place, and in some scenes size. Same size: it slides there with
+ *  its numbers on. A new size: its sheet grows into the new place and the numbers
+ *  come up on it. Down to the phone's strip: it only fades in, so no big blank
+ *  sheet sweeps across the picture. */
+function useMorph(board: RefObject<HTMLElement | null>, scene: number) {
   const was = useRef<{ window: string; box: DOMRect } | null>(null);
   useLayoutEffect(() => {
     if (!board.current) return;
-    const sheet = board.current.children[0];
+    const [sheet, ...contents] = board.current.children;
     const now = { window: `${window.innerWidth} ${window.innerHeight}`, box: sheet.getBoundingClientRect() };
     const last = was.current;
     was.current = now;
     if (!last || last.window !== now.window || !canMove()) return;
-    const w = now.box.width - last.box.width;
-    const h = now.box.height - last.box.height;
-    if (Math.abs(w) < 1 && Math.abs(h) < 1) return;
-    const slide = board.current.animate([
-      {
-        transform: `translate(${last.box.left - now.box.left}px, ${last.box.top - now.box.top}px)`,
-        clipPath: `inset(0 ${Math.max(0, w)}px ${Math.max(0, h)}px 0 round 28px)`,
-      },
-      { transform: 'none', clipPath: 'inset(0 0 0 0 round 28px)' },
-    ], { duration: 550, easing: EASE });
-    return () => slide.cancel();
+    const by = (k: 'left' | 'top' | 'width' | 'height') => last.box[k] - now.box[k];
+    const same = Math.abs(by('width')) < 1 && Math.abs(by('height')) < 1;
+    if (same && Math.abs(by('left')) < 1 && Math.abs(by('top')) < 1) return;
+    const moves = same
+      ? [board.current.animate([{ transform: `translate(${by('left')}px, ${by('top')}px)` }, { transform: 'none' }], { duration: 400, easing: EASE })]
+      : now.box.height < last.box.height / 2
+        ? [board.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350 })]
+        : morph(sheet, contents, last.box);
+    return () => moves.forEach(m => m.cancel());
   }, [board, scene]);
 }
 
-/** The owner's side: the same light cards as the real dashboard. Its numbers are
- *  this scene's true ones from the first frame; motion only points at them. */
+/** One number on the board. While its cause is still on the way it shows what it
+ *  said before; then the new number takes its place. Only the new one is read out. */
+function Figure({ now, was, land, name }: { now: string; was: string | null; land: number; name: string }) {
+  return (
+    <>
+      <span className={`${s.figure} ${was === null ? '' : s.hit}`} style={was === null ? undefined : delay(land)} aria-hidden>
+        <strong>{now}</strong>
+        {was !== null && <b className={s.was} data-was={land}>{was}</b>}
+      </span>
+      <span className={s.name} aria-hidden>{name}</span>
+    </>
+  );
+}
+
+/** The owner's side: the same light cards as the real dashboard. */
 function Scoreboard({ cur, scene, before, forward }: { cur: number; scene: Scene; before: Board; forward: boolean }) {
-  const { d } = scene;
+  const { d, land = 0 } = scene;
   const board = useRef<HTMLElement>(null);
-  useGlide(board, cur);
-  const hit = (k: keyof Board) => (forward && before[k] !== d[k] ? s.hit : '');
-  const stats: Array<{ k: keyof Board; n: string; v: string; say: string }> = [
-    { k: 'leads', n: 'Leads', v: String(d.leads), say: `New leads: ${d.leads}` },
-    { k: 'resp', n: 'Response', v: d.resp === null ? '-' : `${d.resp}s`, say: d.resp === null ? 'Response time: none yet' : `Response time: ${d.resp} seconds` },
-    { k: 'booked', n: 'Booked', v: String(d.booked), say: `Jobs booked: ${d.booked}` },
-    { k: 'revs', n: 'Reviews', v: String(d.revs), say: `Reviews: ${d.revs}${d.revs ? ', 5 stars' : ''}` },
+  useMorph(board, cur);
+  const show = (k: keyof Board, v: Board) => (k === 'rev' ? money(v.rev) : k === 'resp' ? (v.resp === null ? '-' : `${v.resp}s`) : String(v[k]));
+  const figure = (k: keyof Board, name: string) => (
+    <Figure now={show(k, d)} was={forward && before[k] !== d[k] ? show(k, before) : null} land={land} name={name} />
+  );
+  const stats: Array<{ k: keyof Board; n: string; say: string }> = [
+    { k: 'leads', n: 'Leads', say: `New leads: ${d.leads}` },
+    { k: 'resp', n: 'Speed', say: d.resp === null ? 'Response time: none yet' : `Response time: ${d.resp} seconds` },
+    { k: 'booked', n: 'Booked', say: `Jobs booked: ${d.booked}` },
+    { k: 'revs', n: 'Reviews', say: `Reviews: ${d.revs}${d.revs ? ', 5 stars' : ''}` },
   ];
+  // A dot leaves for the board when something is about to change on it. In the last
+  // scene the nine bookings do that themselves.
+  const sends = forward && cur !== LAST && scene.land !== undefined;
   return (
     <section ref={board} className={s.board} aria-label="Dashboard numbers" data-board>
       <span className={s.sheet} aria-hidden />
-      <span key={`w${cur}`} className={s.wire} aria-hidden><i /></span>
-      <div key={`r${cur}`} role="group" aria-label={`Revenue booked: ${money(d.rev)}`} className={`${s.rev} ${hit('rev')}`}>
-        <span aria-hidden>Revenue</span>
-        <strong aria-hidden>{money(d.rev)}</strong>
-        <Stairs slots={10} filled={d.booked} grown={forward ? before.booked : d.booked} delay={d.booked > 1 ? FLY_AT + FLY_TIME : 0.9} gap={FLY_GAP} />
+      <div key={`r${cur}`} role="group" aria-label={`Revenue booked: ${money(d.rev)}`} className={s.rev}>
+        {figure('rev', 'Revenue')}
+        <Stairs slots={10} filled={d.booked} grown={forward ? before.booked : d.booked} delay={d.booked > 1 ? FLY_AT + FLY_TIME : land} gap={FLY_GAP} />
       </div>
       <div className={s.stats}>
-        {stats.map(t => (
-          <div key={`${t.k}${cur}`} role="group" aria-label={t.say} className={hit(t.k)}>
-            <strong aria-hidden>{t.v}</strong>
-            <span aria-hidden>{t.n}</span>
-          </div>
-        ))}
+        {stats.map(t => <div key={`${t.k}${cur}`} role="group" aria-label={t.say}>{figure(t.k, t.n)}</div>)}
       </div>
+      <span key={`w${cur}`} className={s.wire} aria-hidden>{sends && <i style={delay(land - 0.35)} />}</span>
     </section>
   );
 }

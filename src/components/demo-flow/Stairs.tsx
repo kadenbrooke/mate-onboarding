@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react';
 import s from './flow.module.css';
 
-/** Booked jobs as steps: one per job, each as tall as the money booked so far. */
+/** Booked jobs as steps: one per job, each as tall as the money booked so far. A
+ *  step that rises stays a blank slot until its job lands. */
 export function Stairs({ slots, filled, grown = filled, delay = 0, gap = 0.09 }: {
   slots: number; filled: number;
   /** Steps from this one on rise as the scene opens. */

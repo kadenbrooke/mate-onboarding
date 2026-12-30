@@ -3,6 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import { useDashEditing } from '@/lib/dashEditing';
+import { MQ_DASH_MOBILE } from '@/lib/theme';
 import { flowHref, STORY_END_HREF } from '@/lib/demo-flow/steps';
 import { inDashFlow, markDashFlow } from '@/lib/demo-flow/store';
 import { FlowHeader, useFlowKeys } from './FlowChrome';
@@ -35,14 +36,20 @@ export function DashFlowChrome() {
   if (!active) return null;
   return (
     <>
-      {/* One logo on screen, not two; room under the page for the buttons. */}
+      {/* One logo on screen, not two. The buttons get a floor of their own: the
+          dashboard, and its tab bar on a phone, end above it. Drawn only here, so
+          no client's dashboard ever has these rules. */}
       <style>{`
         .dash-topbar img { visibility: hidden; }
         .dash-topbar { padding-top: 20px !important; }
-        .dash-shell { padding-bottom: 180px !important; }
+        .dash-shell { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 112px) !important; }
+        ${MQ_DASH_MOBILE} {
+          .dash-nav { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px) !important; padding-bottom: 0 !important; }
+          .dash-shell { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 192px) !important; }
+        }
       `}</style>
       <div className={s.dashHead}><FlowHeader step="dashboard" /></div>
-      <div className={`${s.dashBar} ${s.above}`}>
+      <div className={s.dashBar}>
         <div className={s.bar}>
           <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={back} aria-label={home ? 'Back to the story' : 'Back to the dashboard'}><CaretLeft weight="bold" aria-hidden /></button>
           <button type="button" className={s.btn} onClick={next} aria-label="Next: your turn">Next<CaretRight weight="bold" aria-hidden /></button>

@@ -1,12 +1,12 @@
 'use client';
-import { useEffect, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, type Icon,
 } from '@phosphor-icons/react';
 import { FLOW_STEPS, type FlowStepKey } from '@/lib/demo-flow/steps';
-import { FLOW_PRODUCT_NAME, type FlowAgentKey } from '@/lib/demo-flow/names';
+import { FLOW_COMPANY_NAME, FLOW_PRODUCT_NAME, type FlowAgentKey } from '@/lib/demo-flow/names';
 import { isLeftBehind, markEntry, runHere, type FlowBusiness } from '@/lib/demo-flow/store';
 import s from './flow.module.css';
 
@@ -20,8 +20,12 @@ export const AGENT_ICONS: Record<FlowAgentKey, Icon> = {
   command_center: SquaresFour, reactivator: ArrowsClockwise,
 };
 
-/** The logo already says Auto Mate. Any other product name is set beside it. */
-const NAME_BY_LOGO = (FLOW_PRODUCT_NAME as string) === 'Auto Mate' ? null : FLOW_PRODUCT_NAME;
+/** The logo says the company's name. A product with its own name is set beside it. */
+const NAME_BY_LOGO = FLOW_PRODUCT_NAME === FLOW_COMPANY_NAME ? null : FLOW_PRODUCT_NAME;
+
+/** How long a name is, so its type can be sized to fit: all of it, and its longest word. */
+export const nameSize = (name: string) =>
+  ({ '--len': name.length, '--word': Math.max(...name.split(/\s+/).map(w => w.length)) }) as CSSProperties;
 
 /** Logo + the 4-step marker. State reads by shape: a pill with an icon is now, a
  *  solid dot is done, a hollow dot is still to come. */
@@ -44,9 +48,9 @@ export function FlowHeader({ step, onLeave }: {
     <header className={s.head}>
       <div className={s.brand}>
         {/* eslint-disable-next-line @next/next/no-img-element -- fixed local asset, needs no optimizer */}
-        <img className={s.logo} src="/logo-automate-ai-solutions-white-orange-transparent.png" alt="Auto Mate" />
-        {NAME_BY_LOGO && <span>{NAME_BY_LOGO}</span>}
+        <img className={s.logo} src="/logo-automate-ai-solutions-white-orange-transparent.png" alt={FLOW_COMPANY_NAME} />
       </div>
+      {NAME_BY_LOGO && <p className={s.product}>{NAME_BY_LOGO}</p>}
       <nav aria-label="Demo progress">
         <ol className={s.steps}>
           {FLOW_STEPS.map((x, i) => {

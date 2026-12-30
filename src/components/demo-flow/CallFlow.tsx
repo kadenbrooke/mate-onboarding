@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone as PhoneIcon, PhoneX, WarningCircle, Flask,
@@ -111,10 +111,23 @@ function useSkip() {
 
 /** Call, no answer, text: three marks on one line. The line is filled as far as
  *  things have got; the mark being worked on is the bigger, filled one. */
-function Steps({ icons, at, label, end }: { icons: Icon[]; at: number; label?: string; end?: string }) {
+function Steps({ icons, at, label, end, creep, preview = false }: {
+  icons: Icon[]; at: number; label?: string; end?: string;
+  /** Milliseconds this step usually takes: the line moves on towards the next one meanwhile. */
+  creep?: number;
+  /** Nothing has happened yet: run through the steps, over and over, to show what will. */
+  preview?: boolean;
+}) {
+  const reach = (i: number) => Math.min(1, Math.max(0, i) / (icons.length - 1));
   return (
-    <div className={s.rail} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      <span className={s.railLine}><i style={{ transform: `scaleX(${Math.max(0, at) / (icons.length - 1)})` }} /></span>
+    <div className={`${s.rail} ${preview ? s.preview : ''}`} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      <span className={s.railLine}>
+        <i
+          key={creep ? at : undefined} className={creep ? s.creep : undefined}
+          style={{ transform: `scaleX(${reach(at)})`, '--to': reach(at + 0.9), '--ms': `${creep ?? 0}ms` } as CSSProperties}
+        />
+      </span>
+      {preview && <span className={s.pulse}><i /></span>}
       {icons.map((StepIcon, i) => (
         <span key={i} className={`${s.stop} ${i === at ? s.stopOn : i < at ? s.stopDone : ''}`}>
           {i < at && !label ? <Check weight="bold" aria-hidden /> : <StepIcon weight="bold" aria-hidden />}
@@ -186,7 +199,7 @@ const Draft = ({ live = false }: { live?: boolean }) => (
 // The build is one request with no progress events, so the first two stages move
 // on a clock set to how long that work usually takes. The last one is only ever
 // "working": it completes when the server really answers.
-const STAGES = [{ icon: Globe, at: 0 }, { icon: ChatCircleDots, at: 4_000 }, { icon: PhoneIcon, at: 10_000 }];
+const STAGES = [{ icon: Globe, at: 0 }, { icon: ChatCircleDots, at: 2_500 }, { icon: PhoneIcon, at: 7_000 }];
 
 function Building({ site }: { site: string }) {
   const skip = useSkip();
@@ -215,10 +228,10 @@ function Building({ site }: { site: string }) {
             </div>
             <span className={s.bits} aria-hidden><i /><i /><i /></span>
           </div>
-          <Steps icons={STAGES.map(x => x.icon)} at={stage} />
+          <Steps icons={STAGES.map(x => x.icon)} at={stage} creep={STAGES[stage + 1] ? STAGES[stage + 1].at - STAGES[stage].at : undefined} />
           <p className={s.sr} role="status">Reading the website and building a text-back assistant. This takes a few seconds.</p>
         </div>
-        <Phone label="Phone preview" avatar={<BizAvatar biz={{ businessName: host, color: null }} />} name={null} big>
+        <Phone label="Phone preview" avatar={<BizAvatar biz={{ businessName: host, color: null }} />} name={host} big>
           <Draft live />
         </Phone>
       </main>
@@ -340,7 +353,7 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
             <p className={s.err}><WarningCircle weight="bold" aria-hidden />No number</p>
           )}
           <Steps
-            icons={[PhoneIcon, PhoneX, ChatCircleDots]} at={sent === null ? -1 : 2} end={`${TEXT_BACK_SECONDS} sec`}
+            icons={[PhoneIcon, PhoneX, ChatCircleDots]} at={sent === null ? -1 : 2} preview={waiting} end={`${TEXT_BACK_SECONDS} sec`}
             label={`Call the number. It does not pick up, on purpose. A text back follows in about ${TEXT_BACK_SECONDS} seconds.`}
           />
           {sent !== null && <span className={s.spark} aria-hidden />}
@@ -354,7 +367,7 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
                 <span className={s.sr}>A text was sent or scheduled. It answers the message you left. It can take a minute to arrive.</span>
               </div>
             ) : bubble === null ? (
-              <div className={s.typing} role="img" aria-label="Waiting for the text back"><i /><i /><i /></div>
+              <div className={`${s.typing} ${s.toCome}`} role="img" aria-label="Waiting for the text back"><i /><i /><i /></div>
             ) : (
               <>
                 <span className={s.tag}>

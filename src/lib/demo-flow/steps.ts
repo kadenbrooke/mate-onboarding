@@ -15,6 +15,8 @@ export const flowHref = (key: FlowStepKey): string => FLOW_STEPS.find(s => s.key
 
 /** Back from the dashboard lands on the story's last scene, not its first. */
 export const STORY_END_HREF = '/demo/story#8';
+/** The story, open on one scene (1 to 8). */
+export const sceneHref = (scene: number): string => `${flowHref('story')}#${scene}`;
 
 // The text-back is scheduled DEMO_TEXTBACK_DELAY_SECONDS after the call, 30 by
 // default (supabase/functions/_shared/telnyx.ts), and the carrier is only good

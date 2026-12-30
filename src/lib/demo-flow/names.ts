@@ -7,14 +7,18 @@
 // labels come from lib/metrics/crew.ts.
 //
 // `key` is the stable id (it matches CREW_AGENTS / capability_key). Never edit
-// a key. On the demo's own screens the product name is only spoken to
-// screen readers (the Auto Mate logo stands in for it); the demo dashboard's
-// month banner prints it.
+// a key.
+//
+// The company and the product are two names. The logo is the company's. While
+// the product has the same name the logo says it all; once it has its own, that
+// name is printed beside the logo. The dashboard's month banner prints it too.
 
 export type FlowAgentKey =
   | 'first_responder' | 'cultivator' | 'reputation_builder' | 'command_center' | 'reactivator';
 
-export const FLOW_PRODUCT_NAME = 'Auto Mate';
+/** Whose logo it is. It stays when the product is renamed. */
+export const FLOW_COMPANY_NAME: string = 'Auto Mate';
+export const FLOW_PRODUCT_NAME: string = 'Auto Mate';
 
 /** Story order. */
 export const FLOW_AGENTS: ReadonlyArray<{ key: FlowAgentKey; name: string }> = [

@@ -1,0 +1,112 @@
+// The story's order (cause, then the board), and who can reach what in it.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/demo/story' }));
+
+import { takeHandOff } from './motion';
+import { Story } from './Story';
+
+const open = (scene: number) => { window.history.replaceState(null, '', `/demo/story#${scene}`); return render(<Story />); };
+const next = () => fireEvent.click(screen.getByLabelText('Next scene'));
+const back = () => fireEvent.click(screen.getByLabelText('Previous scene'));
+const tile = (name: string) => screen.getByRole('group', { name });
+const before = (el: HTMLElement) => el.querySelector<HTMLElement>('[data-was]');
+const landsAt = (nth = 0) => Number(document.querySelectorAll<HTMLElement>('[data-at]')[nth].dataset.at);
+
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('page')));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('the board waits for its cause', () => {
+  it.each([
+    { scene: 2, cause: 0, now: ['New leads: 1', 'Response time: 47 seconds'], was: ['0', '-'] },
+    { scene: 4, cause: 0, now: ['Jobs booked: 1', 'Revenue booked: $349'], was: ['0', '$0'] },
+    { scene: 5, cause: 1, now: ['Reviews: 1, 5 stars'], was: ['0'] },
+  ])('scene $scene keeps the last value until its text lands', ({ scene, cause, now, was }) => {
+    open(scene - 1);
+    next();
+    now.forEach((name, i) => {
+      const old = before(tile(name))!; // the name read out is already the final value
+      expect(old).toHaveTextContent(was[i]);
+      expect(old.closest('[aria-hidden]')).not.toBeNull();
+      expect(Number(old.dataset.was)).toBeGreaterThan(landsAt(cause));
+    });
+    expect(document.querySelectorAll('[data-was]')).toHaveLength(now.length); // nothing else moves
+  });
+
+  it('the last scene goes from $349 to $3,490 once the ninth booking is down', () => {
+    open(7);
+    next();
+    expect(before(tile('Revenue booked: $3,490'))).toHaveTextContent('$349');
+    expect(before(tile('Jobs booked: 10'))).toHaveTextContent('1');
+    expect(Number(before(tile('Jobs booked: 10'))!.dataset.was)).toBeCloseTo(3.2);
+  });
+
+  it('going back, or opening a scene directly, shows only the final values', () => {
+    open(5);
+    expect(document.querySelector('[data-was]')).toBeNull();
+    back();
+    expect(tile('Revenue booked: $349')).toBeInTheDocument();
+    expect(document.querySelector('[data-was]')).toBeNull();
+  });
+});
+
+describe('what a screen reader and a keyboard get', () => {
+  it('hears about the 31 and the 9 only when they happen', () => {
+    open(7);
+    const said = () => [...document.querySelectorAll('main [aria-label]')].map(e => e.getAttribute('aria-label')).join(' ');
+    expect(said()).toMatch(/240/);
+    expect(said()).not.toMatch(/\b31\b|\b9\b/);
+    next();
+    expect(said()).toMatch(/31 replied and 9 booked/);
+  });
+
+  it('has the scene dots as buttons on a laptop only; a phone draws the place and says it', () => {
+    open(3);
+    const place = document.querySelector('[data-place]')!;
+    expect(place).toHaveAttribute('aria-hidden', 'true');
+    expect(place.querySelector('button, a, [tabindex]')).toBeNull();
+    expect(screen.getByText(/^Scene 3 of 8\./)).toBeInTheDocument();
+    // Buttons that are not displayed are out of the tab order too.
+    const css = readFileSync(path.join(__dirname, 'story.module.css'), 'utf8');
+    const [phone, laptop] = [css.slice(0, css.indexOf('@media (min-width: 900px) {')), css.slice(css.indexOf('@media (min-width: 900px) {'))];
+    expect(phone).toMatch(/\.scenes \{ display: none; \}/);
+    expect(laptop).toMatch(/\.scenes \{ display: flex;/);
+  });
+
+  it('keeps the focus in the scene when the conversation it was in goes away', () => {
+    open(5);
+    act(() => screen.getByRole('log').focus());
+    next(); // Command Center has no phone
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+  });
+
+  it('leaves the focus on Next when that is what was used', () => {
+    open(5);
+    const button = screen.getByLabelText('Next scene');
+    act(() => button.focus());
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(button);
+  });
+});
+
+describe('going to the dashboard', () => {
+  const marker = async () => { await act(async () => { fireEvent.click(screen.getByLabelText(/Step 3 of 4/)); }); };
+  it('hands the board over from the last scene only', async () => {
+    takeHandOff();
+    open(2);
+    await marker();
+    expect(takeHandOff()).toBeNull();
+    cleanup();
+    open(8);
+    await marker();
+    expect(takeHandOff()).not.toBeNull();
+  });
+});
