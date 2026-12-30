@@ -183,12 +183,18 @@ export async function handler(req: Request): Promise<Response> {
     const session = await findBuildingByCode(supabase, trimmed)
     if (session) {
       // Bind the sender's phone + flip to ready so a subsequent call also works,
-      // then fire the text-back greeting to the sender now.
+      // then fire the text-back greeting to the sender now. The update repeats the
+      // lookup's conditions, so two senders with one code can't both bind it: only
+      // the one that gets the row back is texted.
       const greeting = session.fr_config?.greeting ?? DEFAULT_GREETING
-      await supabase
+      const { data: bound } = await supabase
         .from("demo_sessions")
         .update({ phone: from, status: "ready" })
         .eq("id", session.id)
+        .eq("status", "building")
+        .gt("expires_at", new Date().toISOString())
+        .select("id")
+      if (!bound?.length) return new Response("ok", { status: 200 })
 
       if (await sendGuarded(supabase, from, greeting)) {
         await upsertConversation(

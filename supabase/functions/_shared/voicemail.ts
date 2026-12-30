@@ -256,12 +256,26 @@ export function buildVmReplyMessages(rawTranscript: unknown): Msg[] {
  * false for every subsequent caller for that same call (no-op). Fails CLOSED (false)
  * on a missing call id or a DB error, so a lost id can never fan out into double
  * texts. cap is 1 so the second bump for the same key always returns false.
+ *
+ * The counter is keyed by UTC day, so a call that ends just before midnight UTC
+ * could be claimed again by the deferred catch-all just after it. Look for a claim
+ * from any day first; the bump stays the atomic gate for same-day races. Reading
+ * before the bump means a failed read uses up no claim, so a later path can still
+ * send. Accepted: two callbacks landing within milliseconds of each other on either
+ * side of midnight UTC can both read "no claim" and both send.
  */
 export async function claimTextForCall(
   supabase: SupabaseClient,
   callId: string | null | undefined
 ): Promise<boolean> {
   if (!callId) return false // no call id => cannot dedupe => fail closed (no send)
+  const { data, error } = await supabase
+    .from("demo_counters")
+    .select("day")
+    .eq("scope", TEXT_SENT_SCOPE)
+    .eq("key", callId)
+    .limit(1)
+  if (error || data?.length) return false
   return await bumpCounter(supabase, TEXT_SENT_SCOPE, callId, 1)
 }
 
