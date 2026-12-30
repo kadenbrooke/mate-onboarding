@@ -3,7 +3,7 @@ import { useEffect, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Check, Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, type Icon,
+  Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, type Icon,
 } from '@phosphor-icons/react';
 import { FLOW_STEPS, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { FLOW_PRODUCT_NAME, type FlowAgentKey } from '@/lib/demo-flow/names';
@@ -20,8 +20,11 @@ export const AGENT_ICONS: Record<FlowAgentKey, Icon> = {
   command_center: SquaresFour, reactivator: ArrowsClockwise,
 };
 
-/** Logo + the 4-step marker. State reads by shape: a filled square is now, a
- *  solid ring with a check is done, a dashed ring is still to come. */
+/** The logo already says Auto Mate. Any other product name is set beside it. */
+const NAME_BY_LOGO = (FLOW_PRODUCT_NAME as string) === 'Auto Mate' ? null : FLOW_PRODUCT_NAME;
+
+/** Logo + the 4-step marker. State reads by shape: a pill with an icon is now, a
+ *  solid dot is done, a hollow dot is still to come. */
 export function FlowHeader({ step, onLeave }: {
   step: FlowStepKey;
   /** Take over the marker's links (the story checks for a connection first). */
@@ -39,8 +42,11 @@ export function FlowHeader({ step, onLeave }: {
   }, []);
   return (
     <header className={s.head}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- fixed local asset, needs no optimizer */}
-      <img className={s.logo} src="/logo-automate-ai-solutions-white-orange-transparent.png" alt={FLOW_PRODUCT_NAME} />
+      <div className={s.brand}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- fixed local asset, needs no optimizer */}
+        <img className={s.logo} src="/logo-automate-ai-solutions-white-orange-transparent.png" alt="Auto Mate" />
+        {NAME_BY_LOGO && <span>{NAME_BY_LOGO}</span>}
+      </div>
       <nav aria-label="Demo progress">
         <ol className={s.steps}>
           {FLOW_STEPS.map((x, i) => {
@@ -59,8 +65,7 @@ export function FlowHeader({ step, onLeave }: {
                     else if (onLeave) { e.preventDefault(); onLeave(x.key); }
                   }}
                 >
-                  <StepIcon weight={state === 'on' ? 'fill' : 'bold'} aria-hidden />
-                  {state === 'done' && <span className={s.tick} aria-hidden><Check weight="bold" /></span>}
+                  <span className={s.stepMark} aria-hidden>{state === 'on' && <StepIcon weight="bold" />}</span>
                 </Link>
               </li>
             );
@@ -115,8 +120,8 @@ export function BizAvatar({ biz }: { biz: FlowBusiness | null }) {
   const initial = biz?.businessName?.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase();
   const color = biz?.color;
   return (
-    <span className={s.avatar} style={color ? { background: color, borderColor: color, color: inkOn(color) } : undefined} aria-hidden>
-      {initial ?? <Storefront weight="fill" />}
+    <span className={s.avatar} style={color ? { background: color, color: inkOn(color) } : undefined} aria-hidden>
+      {initial ?? <Storefront weight="bold" />}
     </span>
   );
 }

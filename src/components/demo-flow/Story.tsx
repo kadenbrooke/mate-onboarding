@@ -1,14 +1,17 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import {
-  Bug, CalendarBlank, CalendarCheck, CaretLeft, CaretRight, CaretUp, ChatCircle, Check, CircleNotch, Clock,
-  CurrencyDollar, GoogleLogo, Lightning, Lock, PaperPlaneTilt, Phone, PhoneX, Play, Star, User, Users, type Icon,
+  Bug, CalendarBlank, CaretLeft, CaretRight, ChatCircle, Check, CircleNotch, GoogleLogo, PaperPlaneTilt, Phone as PhoneIcon,
+  PhoneX, Star, User, type Icon,
 } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
 import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { AGENT_ICONS, FlowFrame } from './FlowChrome';
 import { markEntry, resumeOnArrival } from '@/lib/demo-flow/store';
+import { canMove, EASE, handOff, SPRING } from './motion';
+import { Phone } from './Phone';
+import { Stairs } from './Stairs';
 import { useCheckedPush } from './useCheckedPush';
 import { YourTurn } from './YourTurn';
 import f from './flow.module.css';
@@ -25,37 +28,36 @@ import s from './story.module.css';
 
 type Board = { leads: number; resp: number | null; booked: number; rev: number; revs: number };
 type Scene = {
-  title: string; icon: Icon; say: string; d: Board;
+  title: string; say: string; d: Board;
   /** Agents finished, and the one at work (index into FLOW_AGENTS). */
   done: number; on: number;
-  /** Steps of Jordan's journey reached. */
-  jour: number; thread: 'j' | 'd' | null;
+  /** Where Jordan stands on the line: 0 is before the first agent. */
+  at: number; thread: 'j' | 'd' | null;
 };
 
-const icon = (i: number) => AGENT_ICONS[FLOW_AGENTS[i].key];
 const SCENES: Scene[] = [
-  { title: 'One lead, five agents', icon: Play, done: 0, on: -1, jour: 0, thread: null,
+  { title: 'One lead', done: 0, on: -1, at: 0, thread: null,
     say: `${FLOW_PRODUCT_NAME} demo. Follow one made-up lead, Jordan Ellis, through Bramblecrest Pest Control, a made-up Utah pest-control company. Tap, swipe or use the arrow keys to move.`,
     d: { leads: 0, resp: null, booked: 0, rev: 0, revs: 0 } },
-  { title: NAME.first_responder, icon: icon(0), done: 0, on: 0, jour: 1, thread: 'j',
+  { title: NAME.first_responder, done: 0, on: 0, at: 1, thread: 'j',
     say: `Jordan calls and nobody answers. ${NAME.first_responder} texts back in 47 seconds and qualifies the job: ants in a house in Lehi.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
-  { title: NAME.cultivator, icon: icon(1), done: 1, on: 1, jour: 2, thread: 'j',
+  { title: NAME.cultivator, done: 1, on: 1, at: 2, thread: 'j',
     say: `Jordan goes quiet. ${NAME.cultivator} follows up on days 2, 4 and 6. Jordan replies on day 7.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
-  { title: 'Booked', icon: CalendarBlank, done: 1, on: 1, jour: 3, thread: 'j',
+  { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j',
     say: 'Jordan is booked for Thursday at 9 AM. The job lands on the calendar and $349 lands on the dashboard.',
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0 } },
-  { title: NAME.reputation_builder, icon: icon(2), done: 2, on: 2, jour: 4, thread: 'j',
+  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j',
     say: `After the job, ${NAME.reputation_builder} asks Jordan for a rating. 4 or 5 stars goes to Google. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars and lands on Google.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
-  { title: NAME.command_center, icon: icon(3), done: 3, on: 3, jour: 4, thread: null,
+  { title: NAME.command_center, done: 3, on: 3, at: 4, thread: null,
     say: `${NAME.command_center} shows the whole trail in one place: 1 lead, 47-second response, 1 job booked, $349 revenue and one 5-star review, all from Jordan Ellis, (801) 555-0142.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
-  { title: NAME.reactivator, icon: PaperPlaneTilt, done: 4, on: 4, jour: 4, thread: 'd',
+  { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd',
     say: `${NAME.reactivator} texts an old customer list: 240 past customers who have not booked in over a year.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
-  { title: NAME.reactivator, icon: icon(4), done: 5, on: -1, jour: 4, thread: 'd',
+  { title: NAME.reactivator, done: 5, on: -1, at: 4, thread: 'd',
     say: '31 past customers reply and 9 book. Booked jobs rise to 10 and revenue rises to $3,490.',
     d: { leads: 1, resp: 47, booked: 10, rev: 3490, revs: 1 } },
 ];
@@ -65,26 +67,27 @@ const FiveStars = ({ full = false }: { full?: boolean }) => (
   <>{[0, 1, 2, 3, 4].map(i => <Star key={i} weight={full ? 'fill' : 'regular'} aria-hidden />)}</>
 );
 
-type Bubble = { t: 'j' | 'd'; from: number; who: 'b' | 'c'; d: number; gap?: boolean; text?: string; stars?: 'ask' | 'five'; link?: string };
+/** `d` is when it lands, in seconds after the scene opens. */
+type Bubble = { t: 'j' | 'd'; from: number; who: 'b' | 'c'; d: number; gap?: boolean; day?: number; text?: string; stars?: 'ask' | 'five'; link?: string };
 const BUBBLES: Bubble[] = [
-  { t: 'j', from: 1, who: 'b', d: 0.9, text: "Hi, this is Bramblecrest Pest Control. Sorry we missed your call! What's bugging you?" },
-  { t: 'j', from: 1, who: 'c', d: 1.5, text: 'Ants. All over the kitchen.' },
-  { t: 'j', from: 1, who: 'b', d: 2.1, text: 'Ugh, sorry! House or apartment, and about how big?' },
-  { t: 'j', from: 1, who: 'c', d: 2.7, text: 'House in Lehi, around 2,000 sq ft.' },
-  { t: 'j', from: 1, who: 'b', d: 3.3, text: 'Got it. We can come Thu 9am or Fri 1pm. Want one?' },
-  { t: 'j', from: 2, who: 'b', d: 0.3, gap: true, text: 'Hi Jordan, still seeing ants? Thu 9am is still open.' },
-  { t: 'j', from: 2, who: 'b', d: 1.0, gap: true, text: 'Most kitchen ant jobs take one visit. Want us to swing by?' },
-  { t: 'j', from: 2, who: 'b', d: 1.7, gap: true, text: "Last check-in, no pressure. Reply YES and we'll lock it in." },
-  { t: 'j', from: 2, who: 'c', d: 2.5, gap: true, text: 'Sorry, crazy week! Is Thursday still open?' },
-  { t: 'j', from: 3, who: 'b', d: 0.3, text: "It is! You're booked: Thu 9:00 AM. Your tech is Sam." },
-  { t: 'j', from: 3, who: 'c', d: 1.0, text: 'Perfect, thank you!' },
-  { t: 'j', from: 3, who: 'b', d: 1.6, text: "We'll text when Sam is on the way." },
-  { t: 'j', from: 4, who: 'b', d: 0.3, gap: true, text: 'Hope the ants are gone, Jordan! How did Sam do?', stars: 'ask' },
-  { t: 'j', from: 4, who: 'c', d: 1.2, stars: 'five' },
-  { t: 'j', from: 4, who: 'b', d: 2.2, text: 'Thank you! Would you share that on Google? It helps a ton.', link: 'Leave a review' },
-  { t: 'd', from: 6, who: 'b', d: 0.4, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months since your last treatment and spiders are moving in for winter. Want us to stop by?" },
-  { t: 'd', from: 7, who: 'c', d: 0.4, text: 'Yes please! Is next Tuesday open?' },
-  { t: 'd', from: 7, who: 'b', d: 1.0, text: "It is. You're booked Tue 10:00 AM. See you then, Dana!" },
+  { t: 'j', from: 1, who: 'b', d: 0.7, text: "Hi, this is Bramblecrest Pest Control. Sorry we missed your call! What's bugging you?" },
+  { t: 'j', from: 1, who: 'c', d: 1.7, text: 'Ants. All over the kitchen.' },
+  { t: 'j', from: 1, who: 'b', d: 2.9, text: 'Ugh, sorry! House or apartment, and about how big?' },
+  { t: 'j', from: 1, who: 'c', d: 4.0, text: 'House in Lehi, around 2,000 sq ft.' },
+  { t: 'j', from: 1, who: 'b', d: 5.1, text: 'Got it. We can come Thu 9am or Fri 1pm. Want one?' },
+  { t: 'j', from: 2, who: 'b', d: 0.7, gap: true, day: 2, text: 'Hi Jordan, still seeing ants? Thu 9am is still open.' },
+  { t: 'j', from: 2, who: 'b', d: 1.6, gap: true, day: 4, text: 'Most kitchen ant jobs take one visit. Want us to swing by?' },
+  { t: 'j', from: 2, who: 'b', d: 2.5, gap: true, day: 6, text: "Last check-in, no pressure. Reply YES and we'll lock it in." },
+  { t: 'j', from: 2, who: 'c', d: 3.6, gap: true, day: 7, text: 'Sorry, crazy week! Is Thursday still open?' },
+  { t: 'j', from: 3, who: 'b', d: 0.8, text: "It is! You're booked: Thu 9:00 AM. Your tech is Sam." },
+  { t: 'j', from: 3, who: 'c', d: 1.8, text: 'Perfect, thank you!' },
+  { t: 'j', from: 3, who: 'b', d: 2.8, text: "We'll text when Sam is on the way." },
+  { t: 'j', from: 4, who: 'b', d: 0.8, gap: true, text: 'Hope the ants are gone, Jordan! How did Sam do?', stars: 'ask' },
+  { t: 'j', from: 4, who: 'c', d: 2.0, stars: 'five' },
+  { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Would you share that on Google? It helps a ton.', link: 'Leave a review' },
+  { t: 'd', from: 6, who: 'b', d: 0.9, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months since your last treatment and spiders are moving in for winter. Want us to stop by?" },
+  { t: 'd', from: 7, who: 'c', d: 0.6, text: 'Yes please! Is next Tuesday open?' },
+  { t: 'd', from: 7, who: 'b', d: 1.7, text: "It is. You're booked Tue 10:00 AM. See you then, Dana!" },
 ];
 
 // The old customer list, one mark per customer: 240 texted, 31 replied (22
@@ -100,12 +103,15 @@ const DOTS = (() => {
   return Array.from({ length: total }, (_, q) => {
     const i = picks.indexOf(q);
     const kind = i < 0 ? 'sent' : i < 9 ? 'booked' : 'replied';
-    return { kind, out: (q % 24) * 0.035 + Math.floor(q / 24) * 0.02, back: i < 0 ? 0 : i < 9 ? 1.1 + i * 0.06 : 0.2 + i * 0.025 };
+    return { kind, out: 0.15 + q * 0.0045, back: i < 0 ? 0 : i < 9 ? 1 + i * 0.06 : 0.2 + (i - 9) * 0.03 };
   });
 })();
+/** When the first of the nine bookings leaves the list for the board, and the gap between them. */
+const FLY_AT = 1.9;
+const FLY_GAP = 0.1;
+const FLY_TIME = 0.6;
 
 const delay = (d: number) => ({ '--d': `${d.toFixed(2)}s` }) as CSSProperties;
-const RING = 2 * Math.PI * 18;
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 function sceneFromHash(): number {
@@ -148,8 +154,10 @@ function StoryPlayer() {
   }, [cur, cancel]);
 
   // Only the Back button returns to this prospect's call; the step marker starts over.
+  const stage = useRef<HTMLElement>(null);
   const leave = useCallback((key: FlowStepKey, isBack = false) => {
     resumeOnArrival(isBack);
+    handOff(key === 'dashboard' ? stage.current?.querySelector('[data-board]') ?? null : null);
     void push(flowHref(key));
   }, [push]);
 
@@ -191,23 +199,21 @@ function StoryPlayer() {
   const leaveOffline = useCallback((key: FlowStepKey) => { setOfflineEnd(false); leave(key); }, [leave]);
   if (offlineEnd) return <YourTurn onBack={closeOffline} onLeave={leaveOffline} />;
 
-  const SceneIcon = scene.icon;
+  // Going back shows a scene as it ended.
+  const moving = forward || (cur === 0 && prev === 0);
   return (
     <FlowFrame
       step="story" onLeave={leave}
       bar={<>
         <button type="button" className={`${f.btn} ${f.ghost} ${f.round}`} onClick={back} aria-label={cur === 0 ? 'Back to your call' : 'Previous scene'}><CaretLeft weight="bold" aria-hidden /></button>
         <div className={s.scenes}>
-          <span className={s.pips} aria-hidden>
-            {SCENES.map((_, i) => <i key={i} className={`${s.pip} ${i === cur ? s.pipOn : i < cur ? s.pipDone : ''}`} />)}
-          </span>
           {SCENES.map((x, i) => (
             <button
               key={i} type="button" onClick={() => go(i)}
               className={`${s.scene} ${i === cur ? s.sceneOn : i < cur ? s.sceneDone : ''}`}
               aria-current={i === cur ? 'step' : undefined}
               aria-label={`Scene ${i + 1} of ${SCENES.length}: ${x.title}`}
-            ><x.icon weight={i === cur ? 'fill' : 'bold'} aria-hidden /></button>
+            />
           ))}
         </div>
         <button type="button" className={f.btn} onClick={next} aria-busy={leaving} aria-label={cur === LAST ? 'Next: the dashboard' : 'Next scene'}>
@@ -216,46 +222,70 @@ function StoryPlayer() {
       </>}
     >
       {/* Tapping the stage is a shortcut; the buttons and keys do the same job. */}
-      <main className={`${s.stage} ${cur === 5 ? s.cc : ''}`} onPointerDown={onDown} onPointerUp={onUp} onClick={onTap} data-scene={cur + 1}>
+      <main ref={stage} className={s.stage} onPointerDown={onDown} onPointerUp={onUp} onClick={onTap} data-scene={cur + 1} data-still={moving ? undefined : ''}>
         <section className={s.panel}>
-          <div className={s.chap}><span className={s.chapIc} aria-hidden><SceneIcon weight="fill" /></span><h1>{scene.title}</h1></div>
+          <Line scene={scene} />
+          <h1 key={`t${cur}`} className={`${f.h1} ${s.title}`}>{scene.title}</h1>
           <ScenePicture key={cur} cur={cur} />
         </section>
-        <PhoneScreen cur={cur} forward={forward} />
-        <Scoreboard scene={scene} before={SCENES[prev].d} forward={forward} phone={cur === 5} />
+        {cur !== 5 && <PhoneScreen cur={cur} forward={forward} />}
+        <Scoreboard cur={cur} scene={scene} before={SCENES[prev].d} forward={forward} />
+        {cur === LAST && forward && <Flight stage={stage} />}
       </main>
       <p className={f.sr} aria-live="polite">Scene {cur + 1} of {SCENES.length}. {scene.say}</p>
     </FlowFrame>
   );
 }
 
+/** The five agents on one line, and Jordan moving along it from scene to scene. */
+function Line({ scene }: { scene: Scene }) {
+  return (
+    <div
+      className={s.line} role="img"
+      aria-label={`Agents: ${FLOW_AGENTS.map((a, k) => `${a.name} ${k === scene.on ? 'working now' : k < scene.done ? 'done' : 'waiting'}`).join(', ')}`}
+    >
+      <span className={f.railLine}><i style={{ transform: `scaleX(${scene.done === FLOW_AGENTS.length ? 1 : scene.at / 5})` }} /></span>
+      {FLOW_AGENTS.map((a, k) => {
+        const A = AGENT_ICONS[a.key];
+        return <span key={a.key} style={{ left: `${(k + 1) * 20}%` }} className={`${f.stop} ${k === scene.on ? f.stopOn : k < scene.done ? f.stopDone : ''}`}><A weight="bold" /></span>;
+      })}
+      <span className={`${s.rider} ${scene.at > 0 ? s.perched : ''}`} style={{ transform: `translateX(${scene.at * 20}%)` }}><span className={f.token}>J</span></span>
+    </div>
+  );
+}
+
+const Disc = ({ i: I, on = false, d }: { i: Icon; on?: boolean; d?: number }) => (
+  <span className={`${s.disc} ${on ? s.discOn : ''} ${d === undefined ? '' : s.pop}`} style={d === undefined ? undefined : delay(d)}><I weight="bold" /></span>
+);
+
 function ScenePicture({ cur }: { cur: number }) {
   switch (cur) {
     case 0: return (
-      <div className={s.x} role="img" aria-label={`Five agents work as one crew: ${FLOW_AGENTS.map(a => a.name).join(', ')}`}>
-        <div className={s.flow}>
-          {FLOW_AGENTS.map((a, i) => { const A = AGENT_ICONS[a.key]; return <span key={a.key} className={`${s.node} ${s.txt} ${s.pop}`} style={delay(0.1 * (i + 1))}><A weight="fill" /></span>; })}
-        </div>
+      <div className={`${s.x} ${s.meet}`} role="group" aria-label={`Jordan Ellis, a made-up lead. Five agents work as one crew: ${FLOW_AGENTS.map(a => a.name).join(', ')}`}>
+        <span className={`${s.face} ${s.pop}`} style={delay(0.15)} aria-hidden>J</span>
+        <p>Jordan Ellis<small>(801) 555-0142</small></p>
       </div>
     );
     case 1: return (
       <div className={s.x} role="img" aria-label="Jordan's call goes unanswered. A text-back lands 47 seconds later.">
-        <div className={s.flow}>
-          <span className={`${s.node} ${s.miss} ${s.pop}`}><PhoneX weight="fill" /></span>
-          <div className={s.wirebox}><span className={`${s.clock} ${s.pop}`} style={delay(0.5)}><Clock weight="bold" />47s</span><span className={s.wire}><i /></span></div>
-          <span className={`${s.node} ${s.txt} ${s.pop}`} style={delay(0.9)}><ChatCircle weight="fill" /></span>
+        <div className={s.miss}>
+          <Disc i={PhoneX} />
+          <span className={s.run}><i className={s.fill} /><span className={s.runner}><b /></span></span>
+          <Disc i={ChatCircle} on d={0.75} />
         </div>
+        <strong className={s.huge}>47s</strong>
       </div>
     );
     case 2: return (
       <div className={s.x} role="img" aria-label="Jordan goes quiet after day 1. Follow-ups go out on days 2, 4 and 6. Jordan replies on day 7.">
         <div className={s.days}>
-          {[0, 0.3, null, 1.0, null, 1.7, 2.5].map((d, i) => {
+          <span className={s.sun} />
+          {[0, 0.7, null, 1.6, null, 2.5, 3.6].map((d, i) => {
             const D = i === 0 ? Check : i === 6 ? ChatCircle : PaperPlaneTilt;
             return (
-              <span key={i} className={s.dayCol}>
-                <span className={`${s.day} ${d === null ? '' : i === 6 ? s.rep : s.sent}`} style={d === null ? undefined : delay(d)}>{d !== null && <D weight="bold" />}</span>
-                <small>{i === 0 ? 1 : i === 6 ? 7 : ''}</small>
+              <span key={i} className={`${s.day} ${i === 6 ? s.reply : d === null ? '' : s.sent}`}>
+                {d !== null && <span className={s.pop} style={delay(i === 0 ? 0 : d)}><D weight="bold" /></span>}
+                <small>{i + 1}</small>
               </span>
             );
           })}
@@ -264,177 +294,261 @@ function ScenePicture({ cur }: { cur: number }) {
     );
     case 3: return (
       <div className={s.x} role="img" aria-label="Booked on the calendar: Thursday at 9 AM">
-        <div className={`${s.calWrap} ${s.pop}`} style={delay(0.2)}>
-          <div className={s.cal}><div>Thu</div>9am</div>
-          <span className={`${s.seal} ${s.pop}`} style={delay(0.8)}><Check weight="bold" /></span>
+        <div className={s.cal}>
+          <span>Thu</span><strong>9am</strong>
+          <span className={`${s.stamp} ${s.pop}`} style={delay(0.8)}><Check weight="bold" /></span>
         </div>
       </div>
     );
     case 4: return (
       <div className={s.x} role="img" aria-label="4 or 5 stars goes to a public Google review; 1 to 3 stars goes to private feedback to the owner. Jordan gave 5 stars, so Jordan goes to Google.">
         <div className={s.fork}>
-          <span className={s.forkStar}><Star weight="fill" /></span>
-          <svg className={s.forkLines} viewBox="0 0 56 104" aria-hidden>
-            <path className={s.lineOff} d="M4 52C30 52 26 78 52 78" />
-            <path className={s.lineOn} d="M4 52C30 52 26 26 52 26" />
+          <span className={s.rated}>{[0, 1, 2, 3, 4].map(i => <Star key={i} className={s.pop} style={delay(2 + i * 0.09)} weight="fill" />)}</span>
+          <svg className={s.split} viewBox="0 0 400 88" preserveAspectRatio="none">
+            <path d="M200 0C200 52 96 34 96 88" />
+            <path className={s.off} d="M200 0C200 52 304 34 304 88" />
           </svg>
-          <span className={s.out}><GoogleLogo weight="bold" />Google<span><FiveStars full /></span></span>
-          <span className={`${s.out} ${s.outOff}`}><Lock weight="bold" />Private<span><Star weight="fill" /><Star weight="fill" /></span></span>
+          <span className={s.ball}><b /></span>
+          <span className={s.out}><GoogleLogo weight="bold" />Google<small>4-5<Star weight="fill" /></small></span>
+          <span className={`${s.out} ${s.outOff}`}><User weight="bold" />Owner<small>1-3<Star weight="fill" /></small></span>
         </div>
       </div>
     );
-    case 6: case 7: return (
+    case 5: return (
+      <div className={s.x} role="group" aria-label="Jordan Ellis, (801) 555-0142: texted back in 47 seconds, replied on day 7, booked Thursday at 9 AM, gave 5 stars.">
+        <div className={s.trail}>
+          <p><span className={f.token} aria-hidden>J</span>Jordan Ellis<small>(801) 555-0142</small></p>
+          {[
+            { i: ChatCircle, v: '47s' }, { i: PaperPlaneTilt, v: 'Day 7' }, { i: CalendarBlank, v: 'Thu 9am' },
+            { i: Star, v: <FiveStars full /> },
+          ].map((x, k) => <span key={k} className={`${s.trace} ${s.pop}`} style={delay(0.2 + k * 0.16)}><Disc i={x.i} /><b>{x.v}</b></span>)}
+        </div>
+      </div>
+    );
+    default: return (
       <div className={s.x}>
-        <div className={s.react}>
-          <div className={s.rnums} role="img" aria-label={cur === 6 ? '240 past customers on the old list. Texts go out to all 240.' : '31 customers reply and 9 jobs get booked'}>
-            {cur === 6 ? (
-              <><span className={`${s.rnum} ${s.pop}`}><Users weight="fill" />240</span><CaretRight weight="bold" /><span className={`${s.rnum} ${s.pop}`} style={delay(0.6)}><PaperPlaneTilt weight="fill" />240</span></>
-            ) : (
-              <><span className={`${s.rnum} ${s.blue} ${s.pop}`} style={delay(0.2)}><ChatCircle weight="fill" />31</span><CaretRight weight="bold" /><span className={`${s.rnum} ${s.pop}`} style={delay(1.1)}><CalendarCheck weight="fill" />9</span></>
-            )}
-          </div>
-          <div className={s.grid} role="img" aria-label="Old customer list: one mark per customer, 240 in all. Circle: texted. Square: replied (22). Diamond: replied and booked (9). 31 replied in all.">
-            {DOTS.map((x, i) => (
-              <i
-                key={i} style={delay(cur === 6 ? x.out : x.back)}
-                className={`${s.dot} ${cur === 6 ? s.out6 : x.kind === 'booked' ? s.bk : x.kind === 'replied' ? s.rp : s.out7}`}
-              />
-            ))}
-          </div>
+        <div className={s.count} role="img" aria-label={cur === 6 ? '240 past customers on the old list. Texts go out to all 240.' : '31 customers reply and 9 jobs get booked'}>
+          {cur === 6
+            ? <strong className={s.huge}>240</strong>
+            : <><span><i className={s.replied} /><strong>31</strong></span><span className={s.pop} style={delay(1)}><i className={s.booked} /><strong>9</strong></span></>}
+        </div>
+        <div className={s.crowd} role="img" aria-label="Old customer list: one mark per customer, 240 in all. Circle: texted. Square: replied (22). Diamond: replied and booked (9). 31 replied in all.">
+          {DOTS.map((x, i) => (
+            <i
+              key={i} style={delay(cur === 6 ? x.out : x.back)} data-booked={cur === LAST && x.kind === 'booked' ? '' : undefined}
+              className={cur === 6 ? s.texted : x.kind === 'sent' ? s.quiet : `${s[x.kind]} ${s.wake}`}
+            />
+          ))}
         </div>
       </div>
     );
-    default: return null;
   }
 }
+
+/** The nine bookings leave the list and land on the board, one step each. */
+function Flight({ stage }: { stage: RefObject<HTMLElement | null> }) {
+  const sky = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = stage.current;
+    const layer = sky.current;
+    if (!root || !layer || !canMove()) return;
+    const from = [...root.querySelectorAll('[data-booked]')];
+    const to = [...root.querySelectorAll('[data-step]')].slice(1);
+    const zero = layer.getBoundingClientRect();
+    const mid = (el: Element) => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2 - zero.left, y: b.top - zero.top, h: b.height }; };
+    const birds = from.slice(0, to.length).map((el, i) => {
+      const a = mid(el);
+      const b = mid(to[i]);
+      const bird = layer.appendChild(document.createElement('i'));
+      const at = (x: number, y: number, size: number) => `translate(${x}px, ${y}px) rotate(45deg) scale(${size})`;
+      return bird.animate([
+        { transform: at(a.x, a.y + a.h / 2, 1), opacity: 1, easing: 'cubic-bezier(.4, 0, .6, 1)' },
+        { transform: at((a.x + b.x) / 2, Math.min(a.y, b.y) - 24, 1.5), opacity: 1, easing: 'cubic-bezier(.4, 0, .8, 1)' },
+        { transform: at(b.x, b.y, 1), opacity: 1 },
+      ], { duration: FLY_TIME * 1000, delay: (FLY_AT + i * FLY_GAP) * 1000 });
+    });
+    return () => { birds.forEach(b => b.cancel()); layer.replaceChildren(); };
+  }, [stage]);
+  return <div ref={sky} className={s.sky} aria-hidden />;
+}
+
+/** How the thread was fitted: bubbles before `first` were pushed up by `push` px. */
+type Fit = { first: number; push: number };
+const ALL: Fit = { first: 0, push: 0 };
 
 /** Open a thread on its newest bubbles with none cut at the top: the oldest one
  *  that fits is pushed down until the one before it is fully out of view. The
  *  rest is a scroll away. */
-function useWholeBubbles(ref: RefObject<HTMLDivElement | null>, scene: number) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      const kids = [...el.children] as HTMLElement[];
-      kids.forEach(k => { k.style.marginTop = ''; });
-      if (kids.length === 0 || el.scrollHeight <= el.clientHeight) return;
-      const top = el.scrollHeight - el.clientHeight;
-      const first = kids.findIndex(k => k.offsetTop >= top);
-      // The newest bubble alone is taller than the phone: start reading at its top.
-      if (first < 0) { el.scrollTop = kids[kids.length - 1].offsetTop; return; }
-      const before = kids[first - 1];
-      const cut = before ? before.offsetTop + before.offsetHeight - top : 0;
-      if (cut > 0) kids[first].style.marginTop = `${parseFloat(getComputedStyle(kids[first]).marginTop) + cut + 1}px`;
-      el.scrollTop = el.scrollHeight;
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [ref, scene]);
+function fitThread(box: HTMLElement, list: HTMLElement): Fit {
+  const kids = [...list.children] as HTMLElement[];
+  kids.forEach(k => { k.style.marginTop = ''; });
+  if (kids.length === 0 || list.offsetHeight <= box.clientHeight) return ALL;
+  const top = list.offsetHeight - box.clientHeight;
+  const first = kids.findIndex(k => k.offsetTop >= top);
+  // The newest bubble alone is taller than the phone: start reading at its top.
+  if (first < 0) { box.scrollTop = kids[kids.length - 1].offsetTop; return ALL; }
+  const before = kids[first - 1];
+  const cut = before ? before.offsetTop + before.offsetHeight - top : 0;
+  const push = cut > 0 ? cut + 1 : 0;
+  if (push) kids[first].style.marginTop = `${parseFloat(getComputedStyle(kids[first]).marginTop) + push}px`;
+  // Not simply "as far as it goes": while the thread slides in, that is further.
+  box.scrollTop = list.offsetHeight - box.clientHeight;
+  return { first, push };
+}
+
+/** Play this scene's new bubbles as a real conversation: typing, then the text
+ *  lands and pushes the thread up. The thread is already laid out as it ends, so
+ *  this only slides it, and stopping early leaves the finished thread. */
+function playThread(list: HTMLElement, dots: HTMLElement, { first, push }: Fit): Animation[] {
+  const kids = [...list.children] as HTMLElement[];
+  const fresh = kids.filter(k => k.dataset.at);
+  if (fresh.length === 0) return [];
+  const end = kids[kids.length - 1];
+  // The space that pushes a half-shown bubble off the top only opens with the last text.
+  const off = kids.slice(0, first);
+  const below = (k: HTMLElement) => end.offsetTop + end.offsetHeight - k.offsetTop - k.offsetHeight - (off.includes(k) ? push : 0);
+  const TYPE = 0.65;
+  const PUSH = 0.32;
+  const total = Number(fresh[fresh.length - 1].dataset.at) + PUSH;
+  const older = kids[kids.indexOf(fresh[0]) - 1];
+  let y = older ? below(older) : below(fresh[0]);
+  const slide: Keyframe[] = [];
+  const typing: Keyframe[] = [];
+  // Two quick texts can overlap; a keyframe never comes before the last one.
+  const key = (frames: Keyframe[], at: number, frame: Keyframe) => {
+    const last = frames[frames.length - 1]?.offset ?? 0;
+    frames.push({ ...frame, offset: Math.min(1, Math.max(last, at / total)) });
+  };
+  key(slide, 0, { transform: `translateY(${y}px)` });
+  key(typing, 0, { opacity: 0 });
+  for (const k of fresh) {
+    const at = Number(k.dataset.at);
+    const to = below(k);
+    if (k.dataset.who === 'b') {
+      key(typing, at - TYPE, { opacity: 0 }); key(typing, at - TYPE + 0.12, { opacity: 1 });
+      key(typing, at - 0.02, { opacity: 1 }); key(typing, at, { opacity: 0 });
+      if (older || k !== fresh[0]) {
+        key(slide, at - TYPE, { transform: `translateY(${y}px)`, easing: EASE });
+        y = Math.max(to, y - 46);
+        key(slide, at - TYPE + 0.2, { transform: `translateY(${y}px)` });
+      }
+    }
+    key(slide, at, { transform: `translateY(${y}px)`, easing: EASE });
+    y = to;
+    key(slide, at + PUSH, { transform: `translateY(${y}px)` });
+  }
+  key(typing, total, { opacity: 0 });
+  return [
+    list.animate(slide, { duration: total * 1000 }),
+    dots.animate(typing, { duration: total * 1000 }),
+    ...(push ? off : []).map(k => k.animate([{ translate: `0 ${push}px` }, { translate: `0 ${push}px`, offset: 1 - PUSH / total, easing: EASE }, { translate: '0 0' }], { duration: total * 1000 })),
+    ...fresh.map(k => k.animate([{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: 'none' }],
+      { duration: 380, delay: Number(k.dataset.at) * 1000, easing: SPRING, fill: 'backwards' })),
+  ];
 }
 
 function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
   const { thread } = SCENES[cur];
+  const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  useWholeBubbles(list, cur);
+  const dots = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const [b, l, d] = [box.current, list.current, dots.current];
+    if (!b || !l || !d) return;
+    const fit = fitThread(b, l);
+    const playing = forward && canMove() ? playThread(l, d, fit) : [];
+    const watch = new ResizeObserver(() => fitThread(b, l));
+    watch.observe(b);
+    return () => { watch.disconnect(); playing.forEach(p => p.cancel()); };
+  }, [cur, forward]);
   return (
-    <section className={s.phone} aria-label="Customer's phone">
-      <div className={s.frame}>
+    <div className={s.phone}>
+      <span className={s.wire} key={cur} aria-hidden><i /></span>
+      <Phone label="Customer's phone" avatar={<span className={f.avatar} aria-hidden><Bug weight="bold" /></span>} name="Bramblecrest" big={cur === 0}>
         {cur === 0 ? (
-          <div className={s.cover}>
-            <span className={s.biz} aria-hidden><Bug weight="fill" /></span>
-            Bramblecrest Pest Control
-            <span className={s.ring} role="img" aria-label="Incoming call from Jordan Ellis, (801) 555-0142, a made-up lead"><Phone weight="fill" /></span>
-          </div>
-        ) : (
-          <>
-            <div className={s.thead}><span className={s.av} aria-hidden><Bug weight="fill" /></span>Bramblecrest</div>
-            <div ref={list} className={s.thread} role="log" aria-label="Text messages" tabIndex={0}>
-              {BUBBLES.map((b, i) => b.t === thread && b.from <= cur && (
-                <div
-                  key={i} style={delay(b.d)}
-                  className={`${s.bub} ${b.who === 'b' ? s.b : s.c} ${b.gap ? s.gap : ''} ${b.from === cur && forward ? s.new : ''}`}
-                >
-                  {b.text}
-                  {b.stars && <div className={s.stars} role="img" aria-label={b.stars === 'five' ? '5 stars' : 'Tap a star to rate'}><FiveStars full={b.stars === 'five'} /></div>}
-                  {b.link && <><br /><span className={s.link}><Star weight="fill" aria-hidden />{b.link}</span></>}
-                </div>
-              ))}
+          <div className={s.calling}><span role="img" aria-label="Incoming call from Jordan Ellis, (801) 555-0142, a made-up lead"><PhoneIcon weight="bold" /></span></div>
+        ) : thread && (
+          <div className={s.threadBox}>
+            <div ref={box} className={s.thread} role="log" aria-label="Text messages" tabIndex={0}>
+              <div ref={list} className={s.list}>
+                {BUBBLES.map((b, i) => b.t === thread && b.from <= cur && (
+                  <div
+                    key={i} data-who={b.who} data-at={b.from === cur ? b.d : undefined}
+                    className={`${s.msg} ${b.who === 'b' ? s.b : s.c} ${b.gap ? s.gap : ''}`}
+                  >
+                    {b.day && <small aria-label={`Day ${b.day}`}><CalendarBlank weight="bold" aria-hidden />{b.day}</small>}
+                    <div className={`${f.bub} ${b.who === 'c' ? f.mine : ''}`}>
+                      {b.text}
+                      {b.stars && <div className={s.stars} role="img" aria-label={b.stars === 'five' ? '5 stars' : 'Tap a star to rate'}><FiveStars full={b.stars === 'five'} /></div>}
+                      {b.link && <span className={s.link}><Star weight="fill" aria-hidden />{b.link}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </>
+            <span ref={dots} className={`${f.typing} ${s.typing}`} aria-hidden><i /><i /><i /></span>
+          </div>
         )}
-      </div>
-    </section>
+      </Phone>
+    </div>
   );
 }
 
-const JOURNEY = [{ n: 'Responded', i: Lightning }, { n: 'Followed up', i: AGENT_ICONS.cultivator }, { n: 'Booked', i: CalendarBlank }, { n: 'Reviewed', i: Star }];
+/** The board is a different size in some scenes. It slides from where it was, and
+ *  opens like a window when it grows: its numbers keep their shape throughout. */
+function useGlide(board: RefObject<HTMLElement | null>, scene: number) {
+  const was = useRef<{ window: string; box: DOMRect } | null>(null);
+  useLayoutEffect(() => {
+    if (!board.current) return;
+    const sheet = board.current.children[0];
+    const now = { window: `${window.innerWidth} ${window.innerHeight}`, box: sheet.getBoundingClientRect() };
+    const last = was.current;
+    was.current = now;
+    if (!last || last.window !== now.window || !canMove()) return;
+    const w = now.box.width - last.box.width;
+    const h = now.box.height - last.box.height;
+    if (Math.abs(w) < 1 && Math.abs(h) < 1) return;
+    const slide = board.current.animate([
+      {
+        transform: `translate(${last.box.left - now.box.left}px, ${last.box.top - now.box.top}px)`,
+        clipPath: `inset(0 ${Math.max(0, w)}px ${Math.max(0, h)}px 0 round 28px)`,
+      },
+      { transform: 'none', clipPath: 'inset(0 0 0 0 round 28px)' },
+    ], { duration: 550, easing: EASE });
+    return () => slide.cancel();
+  }, [board, scene]);
+}
 
-/** The numbers on the right (laptop) or across the top (phone). */
-function Scoreboard({ scene, before, forward, phone }: { scene: Scene; before: Board; forward: boolean; phone: boolean }) {
-  const wide = useWide();
+/** The owner's side: the same light cards as the real dashboard. Its numbers are
+ *  this scene's true ones from the first frame; motion only points at them. */
+function Scoreboard({ cur, scene, before, forward }: { cur: number; scene: Scene; before: Board; forward: boolean }) {
   const { d } = scene;
-  const full = wide || phone;
-  const tiles = useMemo(() => [
-    { k: 'leads', i: Users, v: String(d.leads), say: `New leads: ${d.leads}` },
-    { k: 'resp', i: Lightning, v: d.resp === null ? '-' : `${d.resp}s`, say: d.resp === null ? 'Response time: none yet' : `Response time: ${d.resp} seconds`, dial: (d.resp ?? 0) / 60 },
-    { k: 'booked', i: CalendarBlank, v: String(d.booked), say: `Jobs booked: ${d.booked}` },
-    { k: 'rev', i: CurrencyDollar, v: money(d.rev), say: `Revenue booked: ${money(d.rev)}`, dial: d.rev / 5000 },
-    { k: 'revs', i: Star, v: String(d.revs), say: `Reviews: ${d.revs}${d.revs ? ', 5 stars' : ''}`, stars: true },
-  ] as Array<{ k: keyof Board; i: Icon; v: string; say: string; dial?: number; stars?: boolean }>, [d]);
-  const reached = Math.max(scene.done - 1, scene.on);
-
+  const board = useRef<HTMLElement>(null);
+  useGlide(board, cur);
+  const hit = (k: keyof Board) => (forward && before[k] !== d[k] ? s.hit : '');
+  const stats: Array<{ k: keyof Board; n: string; v: string; say: string }> = [
+    { k: 'leads', n: 'Leads', v: String(d.leads), say: `New leads: ${d.leads}` },
+    { k: 'resp', n: 'Response', v: d.resp === null ? '-' : `${d.resp}s`, say: d.resp === null ? 'Response time: none yet' : `Response time: ${d.resp} seconds` },
+    { k: 'booked', n: 'Booked', v: String(d.booked), say: `Jobs booked: ${d.booked}` },
+    { k: 'revs', n: 'Reviews', v: String(d.revs), say: `Reviews: ${d.revs}${d.revs ? ', 5 stars' : ''}` },
+  ];
   return (
-    <section className={`${s.dash} ${full ? s.full : ''}`} aria-label="Dashboard numbers">
-      <div
-        className={s.rail} role="img"
-        aria-label={`Agents: ${FLOW_AGENTS.map((a, k) => `${a.name} ${k === scene.on ? 'working now' : k < scene.done ? 'done' : 'waiting'}`).join(', ')}`}
-      >
-        <span className={s.railFill} style={{ width: reached <= 0 ? 0 : `calc((100% - 48px) * ${reached / 4})` }} />
-        {FLOW_AGENTS.map((a, k) => {
-          const A = AGENT_ICONS[a.key];
-          const on = k === scene.on;
-          const done = !on && k < scene.done;
-          return <span key={a.key} className={`${s.rn} ${on ? s.rnOn : done ? s.rnDone : ''}`}><A weight="bold" />{done && <span className={s.ck}><Check weight="bold" /></span>}</span>;
-        })}
+    <section ref={board} className={s.board} aria-label="Dashboard numbers" data-board>
+      <span className={s.sheet} aria-hidden />
+      <span key={`w${cur}`} className={s.wire} aria-hidden><i /></span>
+      <div key={`r${cur}`} role="group" aria-label={`Revenue booked: ${money(d.rev)}`} className={`${s.rev} ${hit('rev')}`}>
+        <span aria-hidden>Revenue</span>
+        <strong aria-hidden>{money(d.rev)}</strong>
+        <Stairs slots={10} filled={d.booked} grown={forward ? before.booked : d.booked} delay={d.booked > 1 ? FLY_AT + FLY_TIME : 0.9} gap={FLY_GAP} />
       </div>
-      <div className={s.tiles}>
-        {tiles.map((t, n) => (
-          <div key={t.k} role="group" aria-label={t.say} className={`${s.tile} ${n === tiles.length - 1 ? s.last : ''} ${forward && before[t.k] !== d[t.k] ? s.chg : ''}`}>
-            <span className={s.tic} aria-hidden><t.i weight="fill" /></span>
-            <span className={s.num} aria-hidden>{t.v}</span>
-            {t.dial !== undefined && (
-              <svg className={s.dial} viewBox="0 0 44 44" aria-hidden>
-                <circle cx="22" cy="22" r="18" />
-                <circle className={s.fl} cx="22" cy="22" r="18" strokeDasharray={RING} strokeDashoffset={RING * (1 - Math.min(1, t.dial))} style={t.dial === 0 ? { opacity: 0 } : undefined} />
-              </svg>
-            )}
-            {t.stars && <span className={`${s.srow} ${d.revs ? s.lit : ''}`} aria-hidden><FiveStars full={d.revs > 0} /></span>}
-            <span className={s.up} aria-hidden><CaretUp weight="fill" /></span>
+      <div className={s.stats}>
+        {stats.map(t => (
+          <div key={`${t.k}${cur}`} role="group" aria-label={t.say} className={hit(t.k)}>
+            <strong aria-hidden>{t.v}</strong>
+            <span aria-hidden>{t.n}</span>
           </div>
         ))}
       </div>
-      {scene.jour > 0 && (
-        <div className={s.lead} role="group" aria-label={`Lead: Jordan Ellis, (801) 555-0142. ${JOURNEY.map((j, k) => `${j.n} ${k < scene.jour ? 'done' : 'not yet'}`).join(', ')}`}>
-          <div className={s.who}><span className={s.av} aria-hidden><User weight="fill" /></span><div>Jordan Ellis{phone && <small>(801) 555-0142</small>}</div></div>
-          <div className={s.jour} aria-hidden>
-            {JOURNEY.map((j, k) => <span key={j.n} className={`${s.jn} ${k < scene.jour ? s.jnDone : ''}`}><j.i weight="fill" /></span>)}
-          </div>
-        </div>
-      )}
     </section>
   );
-}
-
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 900px)').matches);
-  useEffect(() => {
-    const m = window.matchMedia('(min-width: 900px)');
-    const on = () => setWide(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return wide;
 }

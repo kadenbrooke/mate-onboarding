@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone, PhoneX, WarningCircle, Flask,
+  ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone as PhoneIcon, PhoneX, WarningCircle, Flask,
+  type Icon,
 } from '@phosphor-icons/react';
 import { sandboxGreeting } from '@/lib/mate/sandbox-agent';
 import {
@@ -11,6 +12,7 @@ import {
 import { arriveAtCall, isCurrentRun, markEntry, saveSession, startRun, type FlowSession } from '@/lib/demo-flow/store';
 import { safeBusinessName, safeColor, safeText } from '@/lib/demo-flow/untrusted';
 import { BizAvatar, FlowFrame, useFlowKeys } from './FlowChrome';
+import { Phone } from './Phone';
 import s from './flow.module.css';
 
 const STORY = flowHref('story');
@@ -25,6 +27,10 @@ function displayNumber(e164: string): string {
 const sampleText = (name: string | null) => (name
   ? sandboxGreeting({ company: { name } })
   : 'Hi, thanks for calling! Sorry we missed you. What can we help you with?');
+
+/** The bare domain, as he would say it. */
+const hostOf = (site: string) =>
+  site.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '').slice(0, 60);
 
 // On screen an error is two words; the full reason goes to screen readers.
 type FormError = { short: string; full: string };
@@ -103,6 +109,22 @@ function useSkip() {
   return useCallback(() => router.push(STORY), [router]);
 }
 
+/** Call, no answer, text: three marks on one line. The line is filled as far as
+ *  things have got; the mark being worked on is the bigger, filled one. */
+function Steps({ icons, at, label, end }: { icons: Icon[]; at: number; label?: string; end?: string }) {
+  return (
+    <div className={s.rail} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      <span className={s.railLine}><i style={{ transform: `scaleX(${Math.max(0, at) / (icons.length - 1)})` }} /></span>
+      {icons.map((StepIcon, i) => (
+        <span key={i} className={`${s.stop} ${i === at ? s.stopOn : i < at ? s.stopDone : ''}`}>
+          {i < at && !label ? <Check weight="bold" aria-hidden /> : <StepIcon weight="bold" aria-hidden />}
+        </span>
+      ))}
+      {end && <b>{end}</b>}
+    </div>
+  );
+}
+
 function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
   url: string; phone: string; error: FormError | null;
   onUrl: (v: string) => void; onPhone: (v: string) => void; onSubmit: () => void;
@@ -110,11 +132,12 @@ function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
   const skip = useSkip();
   useFlowKeys(skip, null);
   const ready = url.trim() !== '' && phone.trim() !== '';
+  const host = hostOf(url);
   const submit = (e: FormEvent) => { e.preventDefault(); if (ready) onSubmit(); };
   return (
     <FlowFrame step="call" bar={<><span /><button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button></>}>
       <main className={s.body}>
-        <div className={s.center}>
+        <div className={s.side}>
           <h1 className={s.h1}>Meet your assistant</h1>
           <form className={s.form} onSubmit={submit}>
             <label className={s.field}>
@@ -146,15 +169,24 @@ function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
             <p className={s.fine}>We only text you for this demo. Reply and our AI assistant answers. No spam, no sharing.</p>
           </form>
         </div>
+        {/* The phone picks up his site as he types it. */}
+        <Phone label="Phone preview" avatar={<BizAvatar biz={{ businessName: host, color: null }} />} name={host || null} big>
+          <Draft />
+        </Phone>
       </main>
     </FlowFrame>
   );
 }
 
+/** A text with nothing written in it yet. */
+const Draft = ({ live = false }: { live?: boolean }) => (
+  <div className={s.thread} aria-hidden><span className={`${s.draft} ${live ? s.draftLive : ''}`}><i /><i /><i /></span></div>
+);
+
 // The build is one request with no progress events, so the first two stages move
 // on a clock set to how long that work usually takes. The last one is only ever
 // "working": it completes when the server really answers.
-const STAGES = [{ icon: Globe, at: 0 }, { icon: ChatCircleDots, at: 4_000 }, { icon: Phone, at: 10_000 }];
+const STAGES = [{ icon: Globe, at: 0 }, { icon: ChatCircleDots, at: 4_000 }, { icon: PhoneIcon, at: 10_000 }];
 
 function Building({ site }: { site: string }) {
   const skip = useSkip();
@@ -164,23 +196,31 @@ function Building({ site }: { site: string }) {
     const timers = STAGES.slice(1).map((x, i) => setTimeout(() => setStage(i + 1), x.at));
     return () => timers.forEach(clearTimeout);
   }, []);
-  const host = site.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '').slice(0, 60) || site.slice(0, 60);
+  const host = hostOf(site) || site.slice(0, 60);
   return (
     <FlowFrame step="call" bar={<><span /><button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button></>}>
       <main className={s.body} aria-busy="true">
-        <div className={s.center}>
-          {/* One line, whatever the length: a domain broken in two reads badly. */}
-          <h1 className={s.h1} style={{ fontSize: Math.max(15, Math.min(36, Math.floor(500 / host.length))) }}>{host}</h1>
-          <div className={s.build} aria-hidden>
-            <span className={s.fill} style={{ width: `calc((100% - 72px) * ${stage / 2})` }} />
-            {STAGES.map(({ icon: StageIcon }, i) => (
-              <span key={i} className={`${s.stage} ${i === stage ? s.on : i < stage ? s.done : ''}`}>
-                {i < stage ? <Check weight="bold" /> : <StageIcon weight="fill" />}
-              </span>
-            ))}
+        <div className={s.side}>
+          {/* His page, drawn blank (nothing is loaded from it), read top to bottom.
+              What is read leaves for the phone. */}
+          <div className={s.site}>
+            <div className={s.addr}>
+              <Globe weight="bold" aria-hidden />
+              {/* One line, whatever the length: a domain broken in two reads badly. */}
+              <h1 style={{ fontSize: Math.max(12, Math.min(24, Math.floor(430 / host.length))) }}>{host}</h1>
+            </div>
+            <div className={s.page} aria-hidden>
+              <i /><i /><i /><i /><i /><i /><i />
+              <span className={s.scan} />
+            </div>
+            <span className={s.bits} aria-hidden><i /><i /><i /></span>
           </div>
+          <Steps icons={STAGES.map(x => x.icon)} at={stage} />
           <p className={s.sr} role="status">Reading the website and building a text-back assistant. This takes a few seconds.</p>
         </div>
+        <Phone label="Phone preview" avatar={<BizAvatar biz={{ businessName: host, color: null }} />} name={null} big>
+          <Draft live />
+        </Phone>
       </main>
     </FlowFrame>
   );
@@ -274,6 +314,7 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
 
   const name = session.businessName;
   const sample = sent === null && slow;
+  const waiting = sent === null && !sample;
   const bubble = sample ? sampleText(name) : typeof sent === 'string' ? sent : null;
 
   return (
@@ -281,7 +322,7 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
       step="call"
       bar={<>
         <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={onReset} aria-label="Start again with another business"><CaretLeft weight="bold" aria-hidden /></button>
-        {sent === null && !sample ? (
+        {waiting ? (
           <button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button>
         ) : (
           <button type="button" className={s.btn} onClick={skip} aria-label="Next: the story">Next<CaretRight weight="bold" aria-hidden /></button>
@@ -289,52 +330,46 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
       </>}
     >
       <main className={s.body}>
-        <div className={s.call}>
-          <div className={s.callSide}>
-            <div className={s.biz}><BizAvatar biz={session} /><h1 className={s.h1}>{name ?? 'Your assistant'}</h1></div>
-            {session.demoNumber ? (
-              <a className={s.tel} href={`tel:${session.demoNumber}`} aria-label={`Call ${displayNumber(session.demoNumber)}`}>
-                <Phone weight="fill" aria-hidden />{displayNumber(session.demoNumber)}
-              </a>
-            ) : (
-              <p className={s.err}><WarningCircle weight="fill" aria-hidden />No number</p>
-            )}
-            <div
-              className={s.how} role="img"
-              aria-label={`Call the number. It does not pick up, on purpose. A text back follows in about ${TEXT_BACK_SECONDS} seconds.`}
-            >
-              <Phone weight="fill" aria-hidden /><CaretRight className={s.thin} weight="bold" aria-hidden />
-              <PhoneX weight="fill" aria-hidden /><CaretRight className={s.thin} weight="bold" aria-hidden />
-              <ChatCircleDots weight="fill" aria-hidden /><span>{TEXT_BACK_SECONDS} sec</span>
-            </div>
-          </div>
-          <section className={s.phone} aria-label="Phone preview">
-            <div className={s.thead}><BizAvatar biz={session} /><b>{name ?? 'Your assistant'}</b></div>
-            <div ref={thread} className={s.thread} aria-live="polite" tabIndex={0} role="log" aria-label="Text messages">
-              {sent === true ? (
-                <div className={s.check}>
-                  <DeviceMobileSpeaker weight="fill" aria-hidden />
-                  <span>Check your phone</span>
-                  <span className={s.sr}>A text was sent or scheduled. It answers the message you left. It can take a minute to arrive.</span>
-                </div>
-              ) : bubble === null ? (
-                <div className={s.typing} role="img" aria-label="Waiting for the text back"><i /><i /><i /></div>
-              ) : (
-                <>
-                  <span className={s.tag}>
-                    {sample ? <><Flask weight="fill" aria-hidden />Sample</> : <><PaperPlaneTilt weight="fill" aria-hidden />On its way</>}
-                    <span className={s.sr}>
-                      {sample
-                        ? 'This is an example, not the message sent to your phone.'
-                        : 'This text was sent or scheduled. It can take a minute to reach the phone.'}
-                    </span>
-                  </span>
-                  <div key={sample ? 'sample' : 'sent'} className={`${s.bub} ${sample ? s.sample : ''}`}>{bubble}</div>
-                </>
-              )}
-            </div>
-          </section>
+        <div className={s.side}>
+          <div className={s.biz}><BizAvatar biz={session} /><h1 className={s.h1}>{name ?? 'Your assistant'}</h1></div>
+          {session.demoNumber ? (
+            <a className={`${s.btn} ${s.tel} ${waiting ? s.ringing : ''}`} href={`tel:${session.demoNumber}`} aria-label={`Call ${displayNumber(session.demoNumber)}`}>
+              <PhoneIcon weight="bold" aria-hidden />{displayNumber(session.demoNumber)}
+            </a>
+          ) : (
+            <p className={s.err}><WarningCircle weight="bold" aria-hidden />No number</p>
+          )}
+          <Steps
+            icons={[PhoneIcon, PhoneX, ChatCircleDots]} at={sent === null ? -1 : 2} end={`${TEXT_BACK_SECONDS} sec`}
+            label={`Call the number. It does not pick up, on purpose. A text back follows in about ${TEXT_BACK_SECONDS} seconds.`}
+          />
+          {sent !== null && <span className={s.spark} aria-hidden />}
         </div>
+        <Phone label="Phone preview" avatar={<BizAvatar biz={session} />} name={name ?? 'Your assistant'} big buzz={sent !== null}>
+          <div ref={thread} className={s.thread} aria-live="polite" tabIndex={0} role="log" aria-label="Text messages">
+            {sent === true ? (
+              <div className={s.check}>
+                <DeviceMobileSpeaker weight="bold" aria-hidden />
+                <span>Check your phone</span>
+                <span className={s.sr}>A text was sent or scheduled. It answers the message you left. It can take a minute to arrive.</span>
+              </div>
+            ) : bubble === null ? (
+              <div className={s.typing} role="img" aria-label="Waiting for the text back"><i /><i /><i /></div>
+            ) : (
+              <>
+                <span className={s.tag}>
+                  {sample ? <><Flask weight="bold" aria-hidden />Sample</> : <><PaperPlaneTilt weight="bold" aria-hidden />On its way</>}
+                  <span className={s.sr}>
+                    {sample
+                      ? 'This is an example, not the message sent to your phone.'
+                      : 'This text was sent or scheduled. It can take a minute to reach the phone.'}
+                  </span>
+                </span>
+                <div key={sample ? 'sample' : 'sent'} className={`${s.bub} ${sample ? s.sample : s.landed}`}>{bubble}</div>
+              </>
+            )}
+          </div>
+        </Phone>
       </main>
     </FlowFrame>
   );
