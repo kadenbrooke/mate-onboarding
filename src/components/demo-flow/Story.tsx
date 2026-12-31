@@ -100,8 +100,8 @@ const BUBBLES: Bubble[] = [
   { t: 'd', from: 7, who: 'b', d: 1.7, text: "You're booked: Tue 10:00 AM." },
 ];
 
-/** When everything a scene has to tell has been seen: its last text, or its landing. */
-const endOf = (cur: number) => Math.max(cur === 0 ? 2 : SCENES[cur].land ?? 0, ...BUBBLES.filter(b => b.from === cur).map(b => b.d));
+/** When everything a scene has to tell has been seen: its last text, its count, or its landing. */
+const endOf = (cur: number) => Math.max(cur === 0 ? 2 : cur === LAST - 1 ? SENT_AT : SCENES[cur].land ?? 0, ...BUBBLES.filter(b => b.from === cur).map(b => b.d));
 
 /** When the texts have all gone out, and in the next scene the replies and then the
  *  bookings are all in: their count shows then. */
@@ -181,6 +181,8 @@ function StoryPlayer({ onCall }: { onCall?: (back: boolean) => void }) {
     focusInside.current = !!stage.current?.contains(document.activeElement);
     cancel(); // moving inside the story means staying in it
     setAt({ cur: to, moving: to > cur });
+    // Leaving the replayed agent's scenes, whichever way, ends the replay.
+    setReplaying(r => (r === SCENES[to].on ? r : null));
     markEntry(`#${to + 1}`);
   }, [cur, cancel]);
 

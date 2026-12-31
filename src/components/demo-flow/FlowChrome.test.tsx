@@ -9,6 +9,8 @@ const header = async (names: object) => {
   render(<FlowHeader step="call" />);
   return screen.getByRole('banner');
 };
+// Each test loads the icon library again, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 beforeEach(() => vi.resetModules());
 afterEach(() => { cleanup(); vi.doUnmock('@/lib/demo-flow/names'); });
 

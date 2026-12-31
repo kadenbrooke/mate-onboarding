@@ -39,7 +39,7 @@ export function DashFlowChrome() {
   useFlowKeys(next, back, active && !editing && !closing);
 
   if (!active) return null;
-  if (closing) return <div className={s.over}><YourTurn onBack={() => setClosing(false)} /></div>;
+  if (closing) return <div className={s.over} data-flow-over><YourTurn onBack={() => setClosing(false)} /></div>;
   return (
     <>
       {/* One logo on screen, not two. The buttons get a floor of their own: the
@@ -52,6 +52,10 @@ export function DashFlowChrome() {
         ${MQ_DASH_MOBILE} {
           .dash-nav { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px) !important; padding-bottom: 0 !important; }
           .dash-shell { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 192px) !important; }
+        }
+        @media (max-width: 899px) and (max-height: 500px) {
+          .dash-nav { bottom: calc(env(safe-area-inset-bottom, 0px) + 60px) !important; }
+          .dash-shell { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 170px) !important; }
         }
       `}</style>
       <div className={s.dashHead} data-flow-chrome><FlowHeader step="dashboard" onLeave={go} offline={offline} /></div>

@@ -162,6 +162,36 @@ describe('Replay', () => {
   });
 });
 
+describe('a Replay he walks out of', () => {
+  const replaying = async (scene: number, agent: string) => {
+    at('/demo/your-turn');
+    render(<YourTurn />);
+    await tick(() => { fireEvent.click(screen.getByLabelText(agent)); });
+    await press(/^Replay/);
+    await story(scene);
+  };
+
+  it.each([
+    ['Home', () => fireEvent.keyDown(window, { key: 'Home' })],
+    ['a scene dot', () => fireEvent.click(screen.getByLabelText(/^Scene 1 of 8/))],
+  ])('with %s is over: Next goes through the whole story again', async (_name, away) => {
+    await replaying(2, 'First Responder');
+    await tick(away);
+    for (const n of ['2', '3', '4', '5', '6', '7', '8']) {
+      await press('Next scene');
+      expect(scene()).toBe(n);
+    }
+    expect(screen.getByRole('button', { name: 'Next: the dashboard' })).toBeInTheDocument();
+  });
+
+  it('is still on between the scenes of the same agent', async () => {
+    await replaying(3, 'Cultivator');
+    await press('Next scene');
+    await press('Back to your turn');
+    expect(screen.getByLabelText('Cultivator')).toBeChecked();
+  });
+});
+
 it('the booking scene is not found by its words: an agent may be called the same', async () => {
   vi.resetModules();
   vi.doMock('@/lib/demo-flow/names', async original => {
@@ -232,6 +262,16 @@ describe('a screen reader', () => {
     expect(heard()).toMatch(/31 replied and 9 booked/);
   });
 
+  it('hears about the 240 only when their count is up', async () => {
+    withMotion();
+    await story(6);
+    await press('Next scene');
+    await tick(undefined, 1_300);
+    expect(heard()).not.toMatch(/240 past customers who/);
+    await tick(undefined, 200);
+    expect(heard()).toMatch(/240 past customers who/);
+  });
+
   it('hears it at once when nothing moves', async () => {
     await story(7);
     await press('Next scene');
@@ -259,11 +299,61 @@ describe('the money card', () => {
     expect(screen.getByRole('status')).toHaveTextContent('$3,141 recovered');
   });
 
-  it('keeps the focus while it is open, and hands it to the real card', async () => {
+  it('is announced at once when nothing moves', async () => {
+    handOff(document.body, 3490, 349);
+    render(<MoneySpotlight reactivation={reactivation} />);
+    await tick();
+    expect(screen.getByRole('status')).toHaveTextContent('$3,141 recovered');
+  });
+
+  const realCard = () => {
     const real = document.body.appendChild(document.createElement('div'));
     real.id = MONEY_CARD_ID;
     Object.defineProperty(real, 'offsetParent', { value: document.body });
     real.scrollIntoView = vi.fn();
+    return real;
+  };
+
+  it('closes once: a later resize leaves the focus where he put it', async () => {
+    const real = realCard();
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    await open();
+    const focus = vi.spyOn(real, 'focus');
+    await tick(() => { fireEvent.click(screen.getByText('Explore')); });
+    await tick(() => { fireEvent(window, new Event('resize')); }); // on its way down
+    expect(screen.queryByTestId('money-spotlight')).toBeNull();
+    expect(focus).toHaveBeenCalledTimes(1);
+    // The browser can still report the end of the animation it was in.
+    vi.mocked(Element.prototype.animate).mock.results.forEach(m => act(() => m.value.onfinish?.()));
+    elsewhere.focus();
+    await tick(() => { fireEvent(window, new Event('resize')); });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('lets go of the keys while the closing screen covers it, and takes them back after', async () => {
+    net.mockImplementation(offline);
+    const real = realCard();
+    at('/dash/demo?flow=1');
+    render(<DashEditingProvider><MoneySpotlight reactivation={reactivation} /><DashFlowChrome /></DashEditingProvider>);
+    await tick();
+    await press('Next: your turn');
+    const choice = screen.getByLabelText('Cultivator');
+    choice.focus();
+    expect(fireEvent.keyDown(choice, { key: 'Tab' })).toBe(true); // the browser's own Tab
+    expect(document.activeElement).toBe(choice);
+    await tick(() => { fireEvent.keyDown(choice, { key: 'Escape' }); });
+    expect(screen.getByTestId('money-spotlight')).toBeInTheDocument();
+    expect(real.scrollIntoView).not.toHaveBeenCalled();
+    await press('Back');
+    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(false);
+    expect(screen.getByTestId('money-spotlight')).toContainElement(document.activeElement as HTMLElement);
+    await tick(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+    expect(screen.queryByTestId('money-spotlight')).toBeNull();
+  });
+
+  it('keeps the focus while it is open, and hands it to the real card', async () => {
+    const real = realCard();
     const behind = document.body.appendChild(document.createElement('button'));
     render(<MoneySpotlight reactivation={reactivation} />);
     await tick();

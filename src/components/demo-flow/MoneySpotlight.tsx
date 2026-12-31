@@ -8,6 +8,9 @@ import s from './flow.module.css';
 /** The phone layout's wrapper around the follow-up card (desktop has #zone-followup). */
 export const MONEY_CARD_ID = 'flow-money-card';
 
+/** The closing screen can stand in front of the dashboard when there is no connection. */
+const covered = () => document.querySelector('[data-flow-over]') !== null;
+
 const realCard = () => ['zone-followup', MONEY_CARD_ID].map(id => document.getElementById(id)).find(el => el?.offsetParent) ?? null;
 
 // Where the demo lands on the dashboard: the Follow-Up Engine's four numbers,
@@ -42,11 +45,13 @@ export function MoneySpotlight({ reactivation }: { reactivation: Reactivation })
     return () => moves.forEach(m => m.cancel());
   }, []);
 
-  /** Down to the real card, and so does the focus. */
+  /** Down to the real card, and so does the focus. Once: nothing calls it again after. */
   const close = useCallback(() => {
+    leaving.current?.forEach(a => { a.onfinish = null; });
+    leaving.current = null;
     setOpen(false);
     const target = realCard();
-    if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
+    if (target && !covered()) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
   }, []);
   const explore = useCallback(() => {
     if (leaving.current) return;
@@ -72,6 +77,7 @@ export function MoneySpotlight({ reactivation }: { reactivation: Reactivation })
     // the demo's own (Back, Next, the steps).
     card.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
+      if (covered()) return;
       if (e.key === 'Escape') explore();
       if (e.key !== 'Tab') return;
       const stops = [...card.current?.querySelectorAll('button') ?? [], ...document.querySelectorAll<HTMLElement>('[data-flow-chrome] :is(a, button)')];
@@ -92,7 +98,8 @@ export function MoneySpotlight({ reactivation }: { reactivation: Reactivation })
     { label: 'Texted', n: contacted }, { label: 'Replied', n: replied }, { label: 'Booked', n: rebooked, was: other > 0 ? rebooked + 1 : null },
   ];
   // Read out when it is seen: not while the card still shows the story's total.
-  const landed = useLanded('total', GONE, other > 0);
+  // It always starts empty and is then filled, which is what makes it an announcement.
+  const landed = useLanded('total', other > 0 ? GONE : 0, true);
 
   return (
     <>
@@ -101,7 +108,7 @@ export function MoneySpotlight({ reactivation }: { reactivation: Reactivation })
         <div className={`${s.spot} ${carried ? s.carried : ''} ${other > 0 ? s.parting : ''}`} style={{ '--gone': `${GONE}s` } as CSSProperties} data-testid="money-spotlight">
           <div ref={dim} className={s.dim} onClick={explore} />
           <section ref={card} className={s.money} tabIndex={-1} aria-labelledby="flow-money-title">
-            <p className={s.sr} role="status">{landed && carried ? `${total} recovered. ${contacted} texted, ${replied} replied, ${rebooked} booked.` : ''}</p>
+            <p className={s.sr} role="status">{landed ? `${total} recovered. ${contacted} texted, ${replied} replied, ${rebooked} booked.` : ''}</p>
             <div className={s.sum} aria-hidden={!landed}>
               <h2 id="flow-money-title">Follow-up engine</h2>
               <strong aria-label={`${total} recovered`}>{total}</strong>

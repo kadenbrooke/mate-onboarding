@@ -5,7 +5,7 @@
 .stage { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 0 var(--gut); cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .frame .stage:focus, .stage:focus-visible { outline: none; }
 .panel { flex: none; display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
-.title { position: relative; font-size: clamp(18px, calc(100cqi / (var(--len) * .64)), 28px); white-space: nowrap; }
+.title, .title > .was { font-size: clamp(18px, calc(100cqi / (var(--len) * .64)), 28px); } .title { position: relative; white-space: nowrap; }
 .title > span { display: block; animation: enter .45s var(--d, 0s) var(--out) backwards; }
 @keyframes enter { from { transform: translateX(24px) } }
 .picture { display: contents; }
@@ -16,7 +16,8 @@
 /* What something said before its cause landed: up until then, gone after. */
 .was { opacity: 0; }
 .title.late > span:first-child { animation: absent var(--d), enter .45s var(--d) var(--out); }
-.title > .was { position: absolute; left: 0; top: 0; animation: until var(--d) backwards; }
+/* The name before it is as big as its own length allows. */
+.title > .was { letter-spacing: -.02em; position: absolute; left: 0; top: 0; animation: until var(--d) backwards; }
 .hit > .was { animation: until var(--d) backwards; }
 @keyframes until { from, to { opacity: 1; transform: none } }
 
@@ -202,7 +203,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
 /* A small phone */
 @media (max-width: 899px) and (min-height: 501px) and (max-height: 740px) {
   .stage { gap: 8px; } .panel { gap: 6px; }
-  .line { height: 46px; } .title { font-size: clamp(18px, calc(100cqi / (var(--len) * .64)), 24px); }
+  .line { height: 46px; } .title, .title > .was { font-size: clamp(18px, calc(100cqi / (var(--len) * .64)), 24px); }
   .crowd { grid-template-columns: repeat(40, 1fr); gap: 3px; }
   .x { gap: 8px; min-height: 72px; } .split { --drop: 16px; margin: 2px 0; } .ball { top: 28px; height: 16px; } .out { padding: 5px 12px; }
   .thread { margin: 0 0 8px; } .msg { padding-top: 4px; } .stars { font-size: 20px; padding: 1px 0; } .link { margin-top: 4px; padding: 4px 12px; }
@@ -214,7 +215,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
 @media (min-width: 900px) and (min-height: 501px) {
   .stage { display: grid; grid-template-columns: 400px 336px 400px; grid-template-rows: minmax(0, 696px); gap: 72px; justify-content: center; align-content: center; padding: 0 40px; }
   .panel { gap: 24px; min-height: 0; }
-  .title { font-size: min(48px, calc(100cqi / (var(--word) * .68))); white-space: normal; }
+  .title, .title > .was { font-size: min(48px, calc(100cqi / (var(--word) * .68))); } .title { white-space: normal; } .title > .was { letter-spacing: -.035em; }
   .x { flex: 1; justify-content: center; gap: 40px; }
   .line { height: 64px; }
   .disc { width: 88px; height: 88px; font-size: 40px; }
@@ -311,7 +312,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .stage { grid-template-columns: minmax(0, 1fr) 280px minmax(0, 1fr); gap: 28px; padding: 0 24px; }
   .phone > section { width: 280px; }
   .wire { --w: 28px; }
-  .title { font-size: min(36px, calc(100cqi / (var(--word) * .68))); }
+  .title, .title > .was { font-size: min(36px, calc(100cqi / (var(--word) * .68))); }
   .line { margin-right: 26px; }
   .disc { width: 72px; height: 72px; font-size: 32px; }
   .face { width: 144px; height: 144px; font-size: 56px; } .meet p { font-size: 22px; }
@@ -330,7 +331,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .scene { width: 44px; }
 }
 @media (min-width: 900px) and (min-height: 501px) and (max-height: 760px) {
-  .title { font-size: min(36px, calc(100cqi / (var(--word) * .68))); } .huge { font-size: min(104px, 34cqi); } .face { width: 112px; height: 112px; font-size: 44px; }
+  .title, .title > .was { font-size: min(36px, calc(100cqi / (var(--word) * .68))); } .huge { font-size: min(104px, 34cqi); } .face { width: 112px; height: 112px; font-size: 44px; }
   .trail { gap: 14px; } .trace + .trace::before { top: -14px; height: 14px; left: 22px; } .trace .disc { width: 48px; height: 48px; font-size: 22px; }
   .x { gap: 20px; } .panel { gap: 8px; } .cal { padding-bottom: 20px; } .cal > span:first-child { margin-bottom: 16px; padding: 8px 0; }
   .split { height: 56px; margin: 8px 0; } .ball { top: 44px; height: 56px; } .out { padding: 10px; }
@@ -340,7 +341,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .stats > div, [data-scene="6"] .stats > div { padding: 10px 14px; } .stats .figure > * { font-size: min(32px, 11cqi); }
 }
 @media (min-width: 900px) and (min-height: 501px) and (max-height: 680px) {
-  .title { font-size: min(28px, calc(100cqi / (var(--word) * .68))); } .line { height: 56px; } .x { gap: 14px; }
+  .title, .title > .was { font-size: min(28px, calc(100cqi / (var(--word) * .68))); } .line { height: 56px; } .x { gap: 14px; }
   .trail { gap: 8px; } .trail p { font-size: 18px; } .trail p small { font-size: 15px; } .trace > b { font-size: 20px; } .trace .disc { width: 40px; height: 40px; font-size: 20px; }
   .trace + .trace::before { top: -8px; height: 8px; left: 18px; }
   .msg > div { font-size: 13px; padding: 6px 11px; } .msg { max-width: 92%; padding-top: 4px; } .msg > small { padding: 2px; } .gap { padding-top: 5px; }
@@ -351,13 +352,16 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
 @media (max-height: 500px) {
   .stage { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; }
   .panel { gap: 4px; } .line { height: 40px; margin-top: 4px; }
-  .title { font-size: min(20px, calc(100cqi / (var(--len) * .64))); }
+  /* The stops are closer together here: smaller, with Jordan nearer to his own. */
+  .line > span[style*="left"] { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+  .perched span { transform: translate(18px, -18px); } .clear span { transform: translate(-14px, -20px); }
+  .title, .title > .was { font-size: min(20px, calc(100cqi / (var(--len) * .64))); }
   .x { min-height: 0; flex: 1; gap: 6px; } .meet { gap: 12px; } .face { width: 56px; height: 56px; font-size: 24px; } .meet p { font-size: 18px; }
   .disc { width: 44px; height: 44px; font-size: 22px; } .huge { font-size: 40px; }
   .day { height: 44px; } .cal { width: 128px; padding-bottom: 6px; } .cal > span:first-child { padding: 1px 0; margin-bottom: 4px; font-size: 15px; } .cal strong { font-size: 32px; }
   .stamp { width: 40px; height: 40px; font-size: 20px; }
   .rated { font-size: 20px; } .split { --drop: 18px; margin: 2px 0; } .ball { top: 22px; height: 18px; } .out { padding: 4px 10px; font-size: 15px; } .out small { font-size: 13px; }
-  .count > span { flex-direction: row; align-items: baseline; } .count strong { font-size: 22px; } .count small { font-size: 13px; gap: 4px; }
+  .count > span { gap: 2px; } .count strong { font-size: 22px; } .count small { font-size: 13px; }
   .crowd { grid-template-columns: repeat(40, 1fr); gap: 2px; }
   .trail { gap: 6px 4px; } .trail p { font-size: 17px; } .trail p small { font-size: 13px; } .trace > b { font-size: 13px; } .trace .disc { width: 40px; height: 40px; }
   .trace + .trace::before { right: calc(50% + 20px); top: 18px; width: calc(100% - 36px); }
