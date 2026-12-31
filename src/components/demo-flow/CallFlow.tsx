@@ -1,18 +1,20 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowRight, CaretLeft, CaretRight, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone as PhoneIcon, PhoneX, WarningCircle, Flask,
+  ArrowRight, CaretLeft, ChatCircleDots, Check, DeviceMobileSpeaker, Globe, PaperPlaneTilt, Phone as PhoneIcon, PhoneX, WarningCircle, Flask,
   type Icon,
 } from '@phosphor-icons/react';
 import { sandboxGreeting } from '@/lib/mate/sandbox-agent';
 import {
-  POLL_BACKOFF_MAX_MS, POLL_FAST_COUNT, POLL_FAST_MS, POLL_MAX, POLL_SLOW_MS, SAMPLE_AFTER_MS, TEXT_BACK_SECONDS, flowHref,
+  POLL_BACKOFF_MAX_MS, POLL_FAST_COUNT, POLL_FAST_MS, POLL_LIMIT_MS, POLL_MAX, POLL_SLOW_MS, SAMPLE_AFTER_MS, TEXT_BACK_SECONDS, flowHref, type FlowStepKey,
 } from '@/lib/demo-flow/steps';
-import { arriveAtCall, isCurrentRun, markEntry, saveSession, startRun, type FlowSession } from '@/lib/demo-flow/store';
+import { arriveAtCall, isCurrentRun, markEntry, saveSession, startOver, startRun, type FlowSession } from '@/lib/demo-flow/store';
 import { safeBusinessName, safeColor, safeText } from '@/lib/demo-flow/untrusted';
-import { BizAvatar, FlowFrame, useFlowKeys } from './FlowChrome';
+import { BizAvatar, FlowFrame, nameSize, OnwardButton, useFlowKeys } from './FlowChrome';
 import { Phone } from './Phone';
+import { Story } from './Story';
+import { useCheckedPush } from './useCheckedPush';
 import s from './flow.module.css';
 
 const STORY = flowHref('story');
@@ -42,15 +44,32 @@ function errorFor(status: number, message: unknown): FormError {
   return { short: TRY_AGAIN.short, full };
 }
 
+/** Leaving the call step, for each of its screens. */
+type Way = { go: (key: FlowStepKey) => void; checking: boolean; offline: boolean };
+const WayContext = createContext<Way>({ go: () => {}, checking: false, offline: false });
+
 export function CallFlow() {
   // Whether this is the same run or a new visit is known only once the browser's
   // history entry is this page's, which is after the first render (an empty frame).
   const [visit, setVisit] = useState<ReturnType<typeof arriveAtCall> | null>(null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the tab, before the first paint
   useLayoutEffect(() => { setVisit(arriveAtCall()); }, []);
-  const restart = useCallback(() => { startRun(); setVisit(arriveAtCall()); }, []);
+  const restart = useCallback(() => setVisit(startOver()), []);
+
+  // Some phones lose their data connection during a call. The story is loaded with
+  // this page, so if it can't be opened as a page of its own it opens right here.
+  const [storyHere, setStoryHere] = useState(false);
+  const router = useRouter();
+  useEffect(() => { router.prefetch(STORY); }, [router]);
+  const { push, checking, offline } = useCheckedPush();
+  const way = useMemo<Way>(() => ({
+    checking, offline,
+    go: key => { void push(flowHref(key), key === 'story' ? () => setStoryHere(true) : undefined); },
+  }), [push, checking, offline]);
+
   if (!visit) return <FlowFrame step="call"><main className={s.body} /></FlowFrame>;
-  return <CallScreens key={visit.run} found={visit.session} onRestart={restart} />;
+  if (storyHere) return <Story onCall={back => { setStoryHere(false); setVisit(back ? arriveAtCall() : startOver()); }} />;
+  return <WayContext value={way}><CallScreens key={visit.run} found={visit.session} onRestart={restart} /></WayContext>;
 }
 
 function CallScreens({ found, onRestart }: { found: FlowSession | null; onRestart: () => void }) {
@@ -103,10 +122,9 @@ function CallScreens({ found, onRestart }: { found: FlowSession | null; onRestar
 }
 
 function useSkip() {
-  const router = useRouter();
-  // Fetched ahead: some phones lose their data connection during a call.
-  useEffect(() => { router.prefetch(STORY); }, [router]);
-  return useCallback(() => router.push(STORY), [router]);
+  const { go, checking, offline } = useContext(WayContext);
+  const skip = useCallback(() => go('story'), [go]);
+  return { skip, frame: { onLeave: go, offline }, button: <OnwardButton quiet label="Skip the call and go to the story" onClick={skip} checking={checking}>Skip</OnwardButton>, checking };
 }
 
 /** Call, no answer, text: three marks on one line. The line is filled as far as
@@ -142,14 +160,14 @@ function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
   url: string; phone: string; error: FormError | null;
   onUrl: (v: string) => void; onPhone: (v: string) => void; onSubmit: () => void;
 }) {
-  const skip = useSkip();
+  const { skip, button, frame } = useSkip();
   useFlowKeys(skip, null);
   const ready = url.trim() !== '' && phone.trim() !== '';
   const host = hostOf(url);
   const submit = (e: FormEvent) => { e.preventDefault(); if (ready) onSubmit(); };
   return (
-    <FlowFrame step="call" bar={<><span /><button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button></>}>
-      <main className={s.body}>
+    <FlowFrame step="call" {...frame} bar={<><span />{button}</>}>
+      <main className={`${s.body} ${s.lead}`}>
         <div className={s.side}>
           <h1 className={s.h1}>Meet your assistant</h1>
           <form className={s.form} onSubmit={submit}>
@@ -182,7 +200,8 @@ function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
             <p className={s.fine}>We only text you for this demo. Reply and our AI assistant answers. No spam, no sharing.</p>
           </form>
         </div>
-        {/* The phone picks up his site as he types it. */}
+        {/* On a laptop the phone picks up his site as he types it. A real phone shows
+            only the form: there is nothing in the other one yet. */}
         <Phone label="Phone preview" avatar={<BizAvatar biz={{ businessName: host, color: null }} />} name={host || null} big>
           <Draft />
         </Phone>
@@ -191,9 +210,10 @@ function StartForm({ url, phone, error, onUrl, onPhone, onSubmit }: {
   );
 }
 
-/** A text with nothing written in it yet. */
-const Draft = ({ live = false }: { live?: boolean }) => (
-  <div className={s.thread} aria-hidden><span className={`${s.draft} ${live ? s.draftLive : ''}`}><i /><i /><i /></span></div>
+/** A text being drafted. */
+/** A line of it is written with each stage of the build, and stays written. */
+const Draft = ({ written = 0 }: { written?: number }) => (
+  <div className={s.thread} aria-hidden><span className={s.draft}>{[1, 2, 3].map(n => <i key={n} className={n <= written ? s.written : undefined} />)}</span></div>
 );
 
 // The build is one request with no progress events, so the first two stages move
@@ -202,7 +222,7 @@ const Draft = ({ live = false }: { live?: boolean }) => (
 const STAGES = [{ icon: Globe, at: 0 }, { icon: ChatCircleDots, at: 2_500 }, { icon: PhoneIcon, at: 7_000 }];
 
 function Building({ site }: { site: string }) {
-  const skip = useSkip();
+  const { skip, button, frame } = useSkip();
   useFlowKeys(skip, null);
   const [stage, setStage] = useState(0);
   useEffect(() => {
@@ -211,7 +231,7 @@ function Building({ site }: { site: string }) {
   }, []);
   const host = hostOf(site) || site.slice(0, 60);
   return (
-    <FlowFrame step="call" bar={<><span /><button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button></>}>
+    <FlowFrame step="call" {...frame} bar={<><span />{button}</>}>
       <main className={s.body} aria-busy="true">
         <div className={s.side}>
           {/* His page, drawn blank (nothing is loaded from it), read top to bottom.
@@ -220,7 +240,7 @@ function Building({ site }: { site: string }) {
             <div className={s.addr}>
               <Globe weight="bold" aria-hidden />
               {/* One line, whatever the length: a domain broken in two reads badly. */}
-              <h1 style={{ fontSize: Math.max(12, Math.min(24, Math.floor(430 / host.length))) }}>{host}</h1>
+              <h1 style={nameSize(host)}>{host}</h1>
             </div>
             <div className={s.page} aria-hidden>
               <i /><i /><i /><i /><i /><i /><i />
@@ -232,7 +252,7 @@ function Building({ site }: { site: string }) {
           <p className={s.sr} role="status">Reading the website and building a text-back assistant. This takes a few seconds.</p>
         </div>
         <Phone label="Phone preview" avatar={<BizAvatar biz={{ businessName: host, color: null }} />} name={host} big>
-          <Draft live />
+          <Draft written={stage + 1} />
         </Phone>
       </main>
     </FlowFrame>
@@ -252,7 +272,8 @@ function useTextBack(sessionId: string, onView: (v: Record<string, unknown>) => 
     let refused = 0;
     let notBefore = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const abort = new AbortController();
+    let request: AbortController | undefined;
+    let gone = false;
 
     const poll = async () => {
       clearTimeout(timer);
@@ -263,34 +284,38 @@ function useTextBack(sessionId: string, onView: (v: Record<string, unknown>) => 
       if (polls >= POLL_MAX) { done = true; return; }
       polls++;
       busy = true;
+      // One that never answers must not hold up the rest.
+      const mine = request = new AbortController();
+      const limit = setTimeout(() => mine.abort(), POLL_LIMIT_MS);
       try {
-        const res = await fetch(`/api/demo/session/${encodeURIComponent(sessionId)}`, { cache: 'no-store', signal: abort.signal });
-        if (abort.signal.aborted) return;
+        const res = await fetch(`/api/demo/session/${encodeURIComponent(sessionId)}`, { cache: 'no-store', signal: mine.signal });
+        if (gone) return;
         if (res.status === 400 || res.status === 404) { done = true; handlers.current.onGone(); return; }
         refused = res.status === 429 ? refused + 1 : 0;
         notBefore = refused === 0 ? 0 : Date.now() + Math.min(POLL_SLOW_MS * 2 ** (refused - 1), POLL_BACKOFF_MAX_MS);
         if (res.ok) {
           const view = await res.json();
-          if (abort.signal.aborted) return;
+          if (gone) return;
           if (view?.status === 'failed' || view?.sent) done = true;
           handlers.current.onView(view);
         }
       } catch { /* offline or a blip: the next poll tries again */ } finally {
+        clearTimeout(limit);
         busy = false;
-        if (!done && !abort.signal.aborted) timer = setTimeout(poll, polls < POLL_FAST_COUNT ? POLL_FAST_MS : POLL_SLOW_MS);
+        if (!done && !gone) timer = setTimeout(poll, polls < POLL_FAST_COUNT ? POLL_FAST_MS : POLL_SLOW_MS);
       }
     };
     void poll();
     document.addEventListener('visibilitychange', poll);
-    return () => { done = true; abort.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
+    return () => { done = gone = true; request?.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
   }, [sessionId]);
 }
 
 function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () => void }) {
-  const skip = useSkip();
+  const { skip, button, frame, checking } = useSkip();
   const [session, setSession] = useState(initial);
   // The text, or `true` when one went out that this page doesn't get to read.
-  const [sent, setSent] = useState<string | true | null>(null);
+  const [sent, setSent] = useState<string | true | null>(initial.sent ?? null);
   const [slow, setSlow] = useState(false);
   useFlowKeys(skip, onReset);
   // Browsers treat typing the address you are already on as a refresh. With this on
@@ -307,10 +332,11 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
       ...initial,
       businessName: safeBusinessName(view.businessName) ?? initial.businessName,
       color: safeColor(view.color),
+      sent: view.sent === true ? safeText(view.text) ?? true : sent ?? undefined,
     };
     if (!saveSession(next)) return;
     setSession(next);
-    if (view.sent === true) setSent(safeText(view.text) ?? true);
+    if (next.sent) setSent(next.sent);
   }, () => { if (isCurrentRun(initial.run)) onReset(); });
 
   // Fades the thread's lower edge while there is more text below it.
@@ -332,19 +358,15 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
 
   return (
     <FlowFrame
-      step="call"
+      step="call" {...frame}
       bar={<>
         <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={onReset} aria-label="Start again with another business"><CaretLeft weight="bold" aria-hidden /></button>
-        {waiting ? (
-          <button type="button" className={`${s.btn} ${s.ghost}`} onClick={skip} aria-label="Skip the call and go to the story">Skip<CaretRight weight="bold" aria-hidden /></button>
-        ) : (
-          <button type="button" className={s.btn} onClick={skip} aria-label="Next: the story">Next<CaretRight weight="bold" aria-hidden /></button>
-        )}
+        {waiting ? button : <OnwardButton label="Next: the story" onClick={skip} checking={checking}>Next</OnwardButton>}
       </>}
     >
       <main className={s.body}>
         <div className={s.side}>
-          <div className={s.biz}><BizAvatar biz={session} /><h1 className={s.h1}>{name ?? 'Your assistant'}</h1></div>
+          <div className={s.biz}><BizAvatar biz={session} /><h1 className={s.h1} style={nameSize(name ?? 'assistant')}>{name ?? 'Your assistant'}</h1></div>
           {session.demoNumber ? (
             <a className={`${s.btn} ${s.tel} ${waiting ? s.ringing : ''}`} href={`tel:${session.demoNumber}`} aria-label={`Call ${displayNumber(session.demoNumber)}`}>
               <PhoneIcon weight="bold" aria-hidden />{displayNumber(session.demoNumber)}
@@ -378,6 +400,8 @@ function CallScreen({ initial, onReset }: { initial: FlowSession; onReset: () =>
                       : 'This text was sent or scheduled. It can take a minute to reach the phone.'}
                   </span>
                 </span>
+                {/* The dots stay until the text is there, so the chat is never blank. */}
+                {!sample && <div className={`${s.typing} ${s.toCome} ${s.untilText}`} aria-hidden><i /><i /><i /></div>}
                 <div key={sample ? 'sample' : 'sent'} className={`${s.bub} ${sample ? s.sample : s.landed}`}>{bubble}</div>
               </>
             )}

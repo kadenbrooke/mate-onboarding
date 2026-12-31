@@ -31,5 +31,7 @@ export const POLL_SLOW_MS = 6_000;
 export const POLL_FAST_COUNT = 40;
 export const POLL_MAX = 100;
 export const POLL_BACKOFF_MAX_MS = 60_000;
-/** How long the next part may take to load before the story stops waiting. */
+/** A status request with no answer after this long is given up, so the next can go. */
+export const POLL_LIMIT_MS = 8_000;
+/** How long the next part may take to load before this one stops waiting. */
 export const LEAVE_LIMIT_MS = 5_000;

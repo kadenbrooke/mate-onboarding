@@ -45,7 +45,7 @@ describe('the board waits for its cause', () => {
     next();
     expect(before(tile('Revenue booked: $3,490'))).toHaveTextContent('$349');
     expect(before(tile('Jobs booked: 10'))).toHaveTextContent('1');
-    expect(Number(before(tile('Jobs booked: 10'))!.dataset.was)).toBeCloseTo(3.2);
+    expect(Number(before(tile('Jobs booked: 10'))!.dataset.was)).toBeCloseTo(2.8);
   });
 
   it('going back, or opening a scene directly, shows only the final values', () => {
@@ -75,7 +75,8 @@ describe('what a screen reader and a keyboard get', () => {
     expect(screen.getByText(/^Scene 3 of 8\./)).toBeInTheDocument();
     // Buttons that are not displayed are out of the tab order too.
     const css = readFileSync(path.join(__dirname, 'story.module.css'), 'utf8');
-    const [phone, laptop] = [css.slice(0, css.indexOf('@media (min-width: 900px) {')), css.slice(css.indexOf('@media (min-width: 900px) {'))];
+    const wide = css.indexOf('@media (min-width: 900px) and (min-height: 501px) {');
+    const [phone, laptop] = [css.slice(0, wide), css.slice(wide)];
     expect(phone).toMatch(/\.scenes \{ display: none; \}/);
     expect(laptop).toMatch(/\.scenes \{ display: flex;/);
   });

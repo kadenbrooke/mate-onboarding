@@ -1,3 +1,5 @@
+import { useEffect, useLayoutEffect, useState } from 'react';
+
 // What the moving parts share. Every screen is drawn settled; motion only plays on
 // the way in, so cutting it short (Next, Back, reduced motion) leaves true values.
 
@@ -19,15 +21,36 @@ export function onto(el: Element, box: Box): string {
   return `translate(${x}px, ${y}px) scale(${Math.sqrt((box.width * box.height) / (at.width * at.height))})`;
 }
 
-/** A card changes size: its blank sheet grows out of the old place, then what is
- *  on it comes up where it belongs. Nothing on it is cut off, stretched or moved. */
-export function morph(sheet: Element, contents: Element[], from: Box, ms = 450): Animation[] {
-  const at = sheet.getBoundingClientRect();
-  const old = `translate(${from.left - at.left}px, ${from.top - at.top}px) scale(${from.width / at.width}, ${from.height / at.height})`;
-  return [
-    sheet.animate([{ transformOrigin: '0 0', transform: old }, { transformOrigin: '0 0', transform: 'none' }], { duration: ms, easing: EASE }),
-    ...contents.map(c => c.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], { duration: ms })),
-  ];
+/** A card arrives from where another stood: from the middle of the old place and as
+ *  wide as it, whole and with everything on it, so no frame of it is blank or cut. */
+export function arrive(el: Element, from: Box, ms = 450): Animation {
+  const at = el.getBoundingClientRect();
+  const x = from.left + from.width / 2 - at.left - at.width / 2;
+  const y = from.top + from.height / 2 - at.top - at.height / 2;
+  return el.animate([{ transform: `translate(${x}px, ${y}px) scale(${from.width / at.width})` }, { transform: 'none' }], { duration: ms, easing: EASE });
+}
+
+/** Turning the phone, resizing the window or asking for less motion makes whatever
+ *  is on its way wrong: `settle` goes straight to how it ends. */
+export function useSettle(settle: () => void): void {
+  useEffect(() => {
+    const less = window.matchMedia('(prefers-reduced-motion: reduce)');
+    window.addEventListener('resize', settle);
+    less.addEventListener?.('change', settle);
+    return () => { window.removeEventListener('resize', settle); less.removeEventListener?.('change', settle); };
+  }, [settle]);
+}
+
+/** True once `seconds` have gone by since `what` came up, and at once when nothing
+ *  moves. A result is only read out after the moment it is seen to happen. */
+export function useLanded(what: string, seconds: number, moving: boolean): boolean {
+  const [landed, setLanded] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!moving) return;
+    const timer = setTimeout(() => setLanded(what), seconds * 1000);
+    return () => { clearTimeout(timer); setLanded(null); };
+  }, [what, seconds, moving]);
+  return !moving || landed === what;
 }
 
 /** The story's board as it was when it was left, so the dashboard's money card can

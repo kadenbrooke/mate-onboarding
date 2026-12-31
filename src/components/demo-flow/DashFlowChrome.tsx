@@ -1,20 +1,22 @@
 'use client';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { CaretLeft } from '@phosphor-icons/react';
 import { useDashEditing } from '@/lib/dashEditing';
 import { MQ_DASH_MOBILE } from '@/lib/theme';
-import { flowHref, STORY_END_HREF } from '@/lib/demo-flow/steps';
+import { flowHref, STORY_END_HREF, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { inDashFlow, markDashFlow } from '@/lib/demo-flow/store';
-import { FlowHeader, useFlowKeys } from './FlowChrome';
+import { FlowHeader, OnwardButton, useFlowKeys } from './FlowChrome';
+import { useCheckedPush } from './useCheckedPush';
+import { YourTurn } from './YourTurn';
 import s from './flow.module.css';
 
 const never = () => () => {};
 
 // The demo's header and Back / Next on top of the public demo dashboard. The
 // dash layout mounts this for the demo session only, and it draws nothing
-// unless the dashboard was opened from the demo (?flow=1, then remembered for
-// this tab so the pipeline and assistant pages keep the way out).
+// unless the dashboard was opened from the demo (?flow=1, then remembered while
+// moving on to the pipeline and assistant pages, so they keep the way out).
 export function DashFlowChrome() {
   const router = useRouter();
   const path = usePathname() ?? '';
@@ -24,16 +26,20 @@ export function DashFlowChrome() {
   const active = opened || remembered;
   const home = /^\/dash\/[^/]+\/?$/.test(path);
 
-  useEffect(() => { if (opened) markDashFlow(); }, [opened]);
-  // Fetched ahead, so Next still works if the connection drops while he looks around.
+  useEffect(() => { if (active) markDashFlow(); }, [active, path]);
   useEffect(() => { if (active) router.prefetch(flowHref('turn')); }, [active, router]);
 
-  const next = useCallback(() => router.push(flowHref('turn')), [router]);
-  const back = useCallback(() => router.push(home ? STORY_END_HREF : flowHref('dashboard')), [router, home]);
+  // The closing screen is loaded with this page, so Next works without a connection too.
+  const [closing, setClosing] = useState(false);
+  const { push, checking, offline } = useCheckedPush();
+  const go = useCallback((key: FlowStepKey) => { void push(flowHref(key), key === 'turn' ? () => setClosing(true) : undefined); }, [push]);
+  const next = useCallback(() => go('turn'), [go]);
+  const back = useCallback(() => { void push(home ? STORY_END_HREF : flowHref('dashboard')); }, [push, home]);
   // Customize mode moves cards with the arrow keys.
-  useFlowKeys(next, back, active && !editing);
+  useFlowKeys(next, back, active && !editing && !closing);
 
   if (!active) return null;
+  if (closing) return <div className={s.over}><YourTurn onBack={() => setClosing(false)} /></div>;
   return (
     <>
       {/* One logo on screen, not two. The buttons get a floor of their own: the
@@ -48,11 +54,11 @@ export function DashFlowChrome() {
           .dash-shell { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 192px) !important; }
         }
       `}</style>
-      <div className={s.dashHead}><FlowHeader step="dashboard" /></div>
-      <div className={s.dashBar}>
+      <div className={s.dashHead} data-flow-chrome><FlowHeader step="dashboard" onLeave={go} offline={offline} /></div>
+      <div className={s.dashBar} data-flow-chrome>
         <div className={s.bar}>
           <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={back} aria-label={home ? 'Back to the story' : 'Back to the dashboard'}><CaretLeft weight="bold" aria-hidden /></button>
-          <button type="button" className={s.btn} onClick={next} aria-label="Next: your turn">Next<CaretRight weight="bold" aria-hidden /></button>
+          <OnwardButton label="Next: your turn" onClick={next} checking={checking}>Next</OnwardButton>
         </div>
       </div>
     </>

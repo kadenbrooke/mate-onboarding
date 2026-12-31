@@ -7,13 +7,15 @@
 .panel { flex: none; display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
 .title { position: relative; font-size: clamp(18px, calc(100cqi / (var(--len) * .64)), 28px); white-space: nowrap; }
 .title > span { display: block; animation: enter .45s var(--d, 0s) var(--out) backwards; }
-@keyframes enter { from { opacity: 0; transform: translateX(24px) } }
+@keyframes enter { from { transform: translateX(24px) } }
+.picture { display: contents; }
 .x { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 0; position: relative; }
 .pop { animation: pop .45s var(--d, 0s) var(--spring) backwards; }
 @keyframes pop { from { opacity: 0; transform: scale(.4) } 40% { opacity: 1 } }
 
 /* What something said before its cause landed: up until then, gone after. */
 .was { opacity: 0; }
+.title.late > span:first-child { animation: absent var(--d), enter .45s var(--d) var(--out); }
 .title > .was { position: absolute; left: 0; top: 0; animation: until var(--d) backwards; }
 .hit > .was { animation: until var(--d) backwards; }
 @keyframes until { from, to { opacity: 1; transform: none } }
@@ -29,6 +31,7 @@
 .rider { position: absolute; inset: 0; transition: transform .9s var(--out); pointer-events: none; }
 .rider span { position: absolute; left: -14px; top: 50%; margin-top: -14px; box-shadow: 0 0 0 3px var(--bg); transition: transform .9s var(--out); }
 .perched span { transform: translate(22px, -18px); }
+.clear span { transform: translate(-22px, -18px); }
 
 /* Pictures */
 .disc { flex: none; width: 52px; height: 52px; border-radius: 999px; background: var(--lift); color: var(--text); display: grid; place-items: center; font-size: 26px; }
@@ -40,7 +43,7 @@
 .meet p { margin: 0; font-size: 22px; font-weight: 600; }
 
 .miss { width: 100%; display: flex; align-items: center; }
-@media (max-width: 899px) { .miss + .huge { position: absolute; padding: 0 12px; background: var(--bg); } }
+@media (max-width: 899px), (max-height: 500px) { .miss + .huge { position: absolute; padding: 0 12px; background: var(--bg); } }
 .run { position: relative; flex: 1; height: 4px; background: var(--hair); }
 .fill { position: absolute; inset: 0; background: var(--or); transform-origin: left; animation: fill .6s .15s cubic-bezier(.5, 0, .5, 1) backwards; }
 @keyframes fill { from { transform: scaleX(0) } }
@@ -66,7 +69,7 @@
 }
 
 .cal { position: relative; width: 152px; border-radius: 24px; background: var(--card); color: var(--ink); display: flex; flex-direction: column; align-items: center; padding: 0 0 10px; transform-origin: 50% 0; animation: flip .5s var(--spring) backwards; }
-@keyframes flip { from { opacity: 0; transform: perspective(700px) rotateX(-70deg) } }
+@keyframes flip { from { transform: perspective(700px) rotateX(-60deg) } }
 .cal > span:first-child { width: 100%; padding: 4px 0; margin-bottom: 8px; border-radius: 24px 24px 0 0; background: var(--paper); text-align: center; font-size: 17px; font-weight: 700; }
 .cal strong { font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -.04em; }
 .stamp { position: absolute; right: -20px; top: -4px; width: 48px; height: 48px; border-radius: 999px; background: var(--or); color: #fff; box-shadow: 0 0 0 5px var(--bg); display: grid; place-items: center; font-size: 24px; }
@@ -110,7 +113,7 @@
 .quiet { border-radius: 999px; background: #57524e; }
 .replied { border-radius: 2px; background: #fff; }
 .booked { border-radius: 3px; background: var(--or); transform: rotate(45deg) scale(1.15); }
-@media (max-width: 899px) { .crowd .replied, .crowd .booked, .count i:not(.texted) { border-radius: 1px; } }
+@media (max-width: 899px), (max-height: 500px) { .crowd .replied, .crowd .booked, .count i:not(.texted) { border-radius: 1px; } }
 .wake { animation: wake .5s var(--d) var(--spring) backwards; }
 @keyframes wake { from { border-radius: 999px; background: #57524e; transform: none } 45% { transform: scale(2) } }
 /* Under the phone on a laptop, so a booking on its way never covers a text. */
@@ -146,32 +149,29 @@
 .typing { position: absolute; left: 12px; bottom: 10px; opacity: 0; }
 
 /* The owner's board. On a phone: five figures in a row over ten slots, one per booked job. */
-.board { position: relative; z-index: 1; order: 2; flex: none; padding: 9px 12px 22px; color: var(--ink); display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 4fr); gap: 8px; }
-.sheet { position: absolute; inset: 0; border-radius: 20px; background: var(--card); }
+.board { position: relative; z-index: 1; order: 2; flex: none; padding: 10px 14px 24px; border-radius: 20px; background: var(--card); color: var(--ink); display: flex; justify-content: space-between; }
 .rev, .stats, .stats > div { min-width: 0; }
 .name { display: block; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--soft); white-space: nowrap; }
 .figure { position: relative; display: grid; width: fit-content; justify-items: start; }
 .figure > * { grid-area: 1 / 1; font-size: 20px; line-height: 24px; font-weight: 700; letter-spacing: -.03em; white-space: nowrap; }
-.stats { position: relative; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 6px; }
+.stats { display: contents; }
 .rev { display: flex; flex-direction: column; }
-.rev > .figure { z-index: 1; } .rev > .name { z-index: 1; }
-.rev > span:last-child { position: absolute; left: 12px; right: 12px; bottom: 9px; height: 7px; gap: 3px; }
+.rev > span:last-child { position: absolute; left: 14px; right: 14px; bottom: 10px; height: 7px; gap: 3px; }
 .rev > span:last-child i:nth-child(n) { height: 100%; min-height: 0; }
 /* What just changed: the new number jumps in, and keeps an orange underline. */
 /* Hidden for exactly as long as the old value is up, so the two swap on one frame. */
 .hit strong { animation: absent var(--d), arrive .5s var(--d) var(--spring); }
 @keyframes absent { from, to { opacity: 0 } }
 @keyframes arrive { from { transform: none } 40% { transform: translateY(-5px) scale(1.14) } }
-.hit::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 999px; background: var(--or); transform-origin: left; animation: fill .5s var(--d) var(--out) backwards; }
+.hit::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 999px; background: var(--or); transform-origin: left; animation: fill .5s calc(var(--d) + .04s) var(--out) backwards; }
 
 /* Command Center: the board has the stage to itself. */
-[data-scene="6"] .board { flex: 1; min-height: 0; padding: 14px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; }
-[data-scene="6"] .sheet { border-radius: 28px; background: var(--paper); }
+[data-scene="6"] .board { flex: 1; min-height: 0; padding: 14px; border-radius: 28px; background: var(--paper); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; }
 [data-scene="6"] .rev, [data-scene="6"] .stats > div { position: relative; border-radius: 16px; background: var(--card); padding: 12px 18px; }
 [data-scene="6"] .rev { gap: 6px; }
 [data-scene="6"] .rev .figure > * { font-size: 64px; line-height: 1; letter-spacing: -.04em; }
 [data-scene="6"] .rev > span:last-child { position: static; height: 24px; }
-[data-scene="6"] .stats { min-height: 0; gap: 12px; grid-template-columns: 1fr 1fr; }
+[data-scene="6"] .stats { display: grid; min-height: 0; gap: 12px; grid-template-columns: 1fr 1fr; }
 [data-scene="6"] .stats > div { display: flex; flex-direction: column; justify-content: center; }
 [data-scene="6"] .stats .figure > * { font-size: 32px; line-height: 1.1; }
 [data-scene="6"] .name { font-size: 15px; line-height: 1.2; }
@@ -185,28 +185,33 @@ i.sceneDone, .sceneDone::before { box-shadow: none; background: var(--text); }
 i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--or); }
 
 /* Going back shows how a scene ended. */
-.stage[data-still] *, .stage[data-still] *::before, .stage[data-still] *::after { animation: none; }
+.stage[data-still] *, .stage[data-still] *::before, .stage[data-still] *::after { animation: none !important; }
 
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-height: 500px) {
   .msg > div { font-size: 16px; padding: 8px 14px; line-height: 1.3; }
   .crowd { grid-template-columns: repeat(24, 1fr); gap: 5px; }
+  /* The first scenes' pictures are one height, so the cards below stay put. */
+  .x { min-height: 80px; }
+  .count > span { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .count small { font-size: 15px; }
   /* The day sits beside its text, not above it: one line saved per text. */
   .dated { display: flex; align-items: center; gap: 8px; }
   .dated.c { flex-direction: row-reverse; }
   .dated > small { flex: none; padding: 0; }
 }
 /* A small phone */
-@media (max-width: 899px) and (max-height: 740px) {
+@media (max-width: 899px) and (min-height: 501px) and (max-height: 740px) {
   .stage { gap: 8px; } .panel { gap: 6px; }
   .line { height: 46px; } .title { font-size: clamp(18px, calc(100cqi / (var(--len) * .64)), 24px); }
   .crowd { grid-template-columns: repeat(40, 1fr); gap: 3px; }
-  .x { gap: 8px; }
+  .x { gap: 8px; min-height: 72px; } .split { --drop: 16px; margin: 2px 0; } .ball { top: 28px; height: 16px; } .out { padding: 5px 12px; }
+  .thread { margin: 0 0 8px; } .msg { padding-top: 4px; } .stars { font-size: 20px; padding: 1px 0; } .link { margin-top: 4px; padding: 4px 12px; }
   .msg > div { font-size: 14px; padding: 6px 12px; }
   .face { width: 60px; height: 60px; }
   [data-scene="6"] .rev .figure > * { font-size: 48px; } [data-scene="6"] .stats .figure > * { font-size: 26px; }
   [data-scene="6"] .rev, [data-scene="6"] .stats > div { padding: 8px 16px; }
 }
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 501px) {
   .stage { display: grid; grid-template-columns: 400px 336px 400px; grid-template-rows: minmax(0, 696px); gap: 72px; justify-content: center; align-content: center; padding: 0 40px; }
   .panel { gap: 24px; min-height: 0; }
   .title { font-size: min(48px, calc(100cqi / (var(--word) * .68))); white-space: normal; }
@@ -246,7 +251,6 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .trace > b { font-size: 32px; }
   .trace .disc { width: 72px; height: 72px; font-size: 32px; }
   .trace + .trace::before { right: auto; left: 34px; top: -28px; width: 4px; height: 28px; }
-  .count { display: grid; grid-template-columns: 1.55fr 1fr 1fr; gap: 0; }
   .count > span { flex-direction: column; align-items: flex-start; gap: 8px; }
   .count strong { font-size: min(68px, 16.5cqi); }
   .count small { font-size: 20px; gap: 8px; }
@@ -269,8 +273,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .wire i { position: absolute; left: 0; top: -7px; width: 17px; height: 17px; border-radius: 999px; background: var(--or); opacity: 0; animation: hop .4s var(--d, .1s) cubic-bezier(.5, 0, .5, 1); }
   @keyframes hop { from { opacity: 1; transform: translateX(-8px) } to { opacity: 1; transform: translateX(calc(var(--w) - 8px)) } }
 
-  .board, [data-scene="6"] .board { container-type: inline-size; order: 0; padding: 16px; align-self: center; display: flex; flex-direction: column; gap: 16px; }
-  .sheet { border-radius: 28px; background: var(--paper); }
+  .board, [data-scene="6"] .board { container-type: inline-size; order: 0; border-radius: 28px; background: var(--paper); padding: 16px; align-self: center; display: flex; flex-direction: column; gap: 16px; }
   .rev, .stats > div, [data-scene="6"] .rev, [data-scene="6"] .stats > div { position: relative; border-radius: 16px; background: var(--card); padding: 16px 20px; }
   .rev { gap: 4px; padding: 24px; }
   .rev > .name { order: -1; }
@@ -279,7 +282,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .rev > span:last-child, [data-scene="6"] .rev > span:last-child { position: static; height: 72px; margin-top: 20px; gap: 6px; }
   .rev > span:last-child i:nth-child(n) { height: var(--h); min-height: 12px; }
   .rev > span:last-child i:nth-child(n):not([data-step]) { height: 5px; min-height: 0; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .stats .figure > * { font-size: min(44px, 11cqi); line-height: 1.15; }
   .hit::after { bottom: -4px; }
   .stats .hit::after { bottom: 0; }
@@ -299,12 +302,12 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .sceneOn::before { width: 40px; }
 }
 /* A laptop window narrower than the design. */
-@media (min-width: 900px) and (max-width: 1360px) {
+@media (min-width: 900px) and (min-height: 501px) and (max-width: 1360px) {
   .stage { grid-template-columns: minmax(0, 400px) 304px minmax(0, 400px); gap: 40px; padding: 0 32px; }
   .phone > section { width: 304px; }
   .wire { --w: 40px; }
 }
-@media (min-width: 900px) and (max-width: 1240px) {
+@media (min-width: 900px) and (min-height: 501px) and (max-width: 1240px) {
   .stage { grid-template-columns: minmax(0, 1fr) 280px minmax(0, 1fr); gap: 28px; padding: 0 24px; }
   .phone > section { width: 280px; }
   .wire { --w: 28px; }
@@ -326,7 +329,7 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   .name { font-size: 15px; }
   .scene { width: 44px; }
 }
-@media (min-width: 900px) and (max-height: 760px) {
+@media (min-width: 900px) and (min-height: 501px) and (max-height: 760px) {
   .title { font-size: min(36px, calc(100cqi / (var(--word) * .68))); } .huge { font-size: min(104px, 34cqi); } .face { width: 112px; height: 112px; font-size: 44px; }
   .trail { gap: 14px; } .trace + .trace::before { top: -14px; height: 14px; left: 22px; } .trace .disc { width: 48px; height: 48px; font-size: 22px; }
   .x { gap: 20px; } .panel { gap: 8px; } .cal { padding-bottom: 20px; } .cal > span:first-child { margin-bottom: 16px; padding: 8px 0; }
@@ -336,11 +339,34 @@ i.sceneOn, .sceneOn::before { width: 24px; box-shadow: none; background: var(--o
   :is([data-scene="7"], [data-scene="8"]) .rev > span:last-child { height: 96px; } [data-scene="6"] .rev .figure > * { font-size: min(104px, 16cqi); }
   .stats > div, [data-scene="6"] .stats > div { padding: 10px 14px; } .stats .figure > * { font-size: min(32px, 11cqi); }
 }
-@media (min-width: 900px) and (max-height: 680px) {
+@media (min-width: 900px) and (min-height: 501px) and (max-height: 680px) {
   .title { font-size: min(28px, calc(100cqi / (var(--word) * .68))); } .line { height: 56px; } .x { gap: 14px; }
   .trail { gap: 8px; } .trail p { font-size: 18px; } .trail p small { font-size: 15px; } .trace > b { font-size: 20px; } .trace .disc { width: 40px; height: 40px; font-size: 20px; }
   .trace + .trace::before { top: -8px; height: 8px; left: 18px; }
   .msg > div { font-size: 13px; padding: 6px 11px; } .msg { max-width: 92%; padding-top: 4px; } .msg > small { padding: 2px; } .gap { padding-top: 5px; }
   .thread { margin: 4px 0; } .list { padding: 0 10px; } .stars { font-size: 18px; } .link { padding: 4px 12px; margin-top: 4px; }
   .face { width: 88px; height: 88px; } .meet { gap: 16px; } .calling span { width: 96px; height: 96px; font-size: 44px; } .calling b { font-size: 26px; }
+}
+/* A phone on its side: the agents, picture and strip on the left, the conversation beside them. */
+@media (max-height: 500px) {
+  .stage { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; }
+  .panel { gap: 4px; } .line { height: 40px; margin-top: 4px; }
+  .title { font-size: min(20px, calc(100cqi / (var(--len) * .64))); }
+  .x { min-height: 0; flex: 1; gap: 6px; } .meet { gap: 12px; } .face { width: 56px; height: 56px; font-size: 24px; } .meet p { font-size: 18px; }
+  .disc { width: 44px; height: 44px; font-size: 22px; } .huge { font-size: 40px; }
+  .day { height: 44px; } .cal { width: 128px; padding-bottom: 6px; } .cal > span:first-child { padding: 1px 0; margin-bottom: 4px; font-size: 15px; } .cal strong { font-size: 32px; }
+  .stamp { width: 40px; height: 40px; font-size: 20px; }
+  .rated { font-size: 20px; } .split { --drop: 18px; margin: 2px 0; } .ball { top: 22px; height: 18px; } .out { padding: 4px 10px; font-size: 15px; } .out small { font-size: 13px; }
+  .count > span { flex-direction: row; align-items: baseline; } .count strong { font-size: 22px; } .count small { font-size: 13px; gap: 4px; }
+  .crowd { grid-template-columns: repeat(40, 1fr); gap: 2px; }
+  .trail { gap: 6px 4px; } .trail p { font-size: 17px; } .trail p small { font-size: 13px; } .trace > b { font-size: 13px; } .trace .disc { width: 40px; height: 40px; }
+  .trace + .trace::before { right: calc(50% + 20px); top: 18px; width: calc(100% - 36px); }
+  .board { grid-column: 1; padding: 6px 14px 18px; } .figure > * { font-size: 17px; line-height: 20px; } .rev > span:last-child { bottom: 8px; height: 5px; }
+  .phone { grid-column: 2; grid-row: 1 / span 2; }
+  .msg > div { font-size: 14px; padding: 5px 11px; } .msg { padding-top: 4px; } .thread { margin: 0 0 8px; }
+  .calling span { width: 64px; height: 64px; font-size: 30px; } .calling b { font-size: 22px; }
+  [data-scene="6"] .board { grid-column: 2; grid-row: 1 / span 2; padding: 10px; gap: 8px; border-radius: 20px; }
+  [data-scene="6"] .rev, [data-scene="6"] .stats > div { padding: 6px 14px; } [data-scene="6"] .rev { gap: 2px; } [data-scene="6"] .stats { gap: 8px; }
+  [data-scene="6"] .rev .figure > * { font-size: 40px; } [data-scene="6"] .rev > span:last-child { height: 10px; }
+  [data-scene="6"] .stats .figure > * { font-size: 22px; } [data-scene="6"] .name { font-size: 13px; }
 }

@@ -1,15 +1,15 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import {
-  Bug, CalendarBlank, CaretLeft, CaretRight, ChatCircle, Check, CircleNotch, GoogleLogo, PaperPlaneTilt, Phone as PhoneIcon,
+  Bug, CalendarBlank, CaretLeft, ChatCircle, Check, GoogleLogo, PaperPlaneTilt, Phone as PhoneIcon,
   PhoneX, Star, User, type Icon,
 } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
 import { flowHref, type FlowStepKey } from '@/lib/demo-flow/steps';
-import { AGENT_ICONS, FlowFrame, nameSize } from './FlowChrome';
+import { AGENT_ICONS, FlowFrame, nameSize, OnwardButton } from './FlowChrome';
 import { markEntry, resumeOnArrival } from '@/lib/demo-flow/store';
-import { canMove, EASE, handOff, morph, SPRING, takeReplay } from './motion';
+import { arrive, canMove, EASE, handOff, SPRING, takeReplay, useLanded, useSettle } from './motion';
 import { Phone } from './Phone';
 import { Stairs } from './Stairs';
 import { useCheckedPush } from './useCheckedPush';
@@ -35,14 +35,15 @@ type Scene = {
   at: number; thread: 'j' | 'd' | null;
   /** When the scene's cause lands, in seconds. The board keeps what it said until then. */
   land?: number;
+  /** The title is what comes of it, so it lands then too. */
+  outcome?: boolean;
 };
 
-// The nine bookings: when the first leaves the list for the board, the gap between
-// them, how long each is in the air, and when the last one is down.
+// The nine bookings leave the list one after the other and come down on the board
+// together: one landing, so the steps and the total change at the same moment.
 const FLY_AT = 1.8;
-const FLY_GAP = 0.1;
-const FLY_TIME = 0.6;
-const FLOWN = FLY_AT + 8 * FLY_GAP + FLY_TIME;
+const FLY_GAP = 0.06;
+const FLOWN = 2.8;
 
 const SCENES: Scene[] = [
   { title: 'Jordan Ellis', done: 0, on: -1, at: 0, thread: null,
@@ -54,10 +55,10 @@ const SCENES: Scene[] = [
   { title: NAME.cultivator, done: 1, on: 1, at: 2, thread: 'j',
     say: `Jordan goes quiet. ${NAME.cultivator} follows up on days 2, 4 and 6. Jordan replies on day 7.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
-  { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j', land: 1.15,
+  { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j', land: 1.15, outcome: true,
     say: 'Jordan is booked for Thursday at 9 AM. The job lands on the calendar and $349 lands on the dashboard.',
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0 } },
-  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: 2.4,
+  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: 3.45,
     say: `After the job, ${NAME.reputation_builder} asks Jordan for a rating. 4 or 5 stars goes to Google. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars and lands on Google.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
   { title: NAME.command_center, done: 3, on: 3, at: 4, thread: null,
@@ -94,12 +95,17 @@ const BUBBLES: Bubble[] = [
   { t: 'j', from: 4, who: 'b', d: 0.8, gap: true, text: 'Hope the ants are gone, Jordan! How did Sam do?', stars: 'ask' },
   { t: 'j', from: 4, who: 'c', d: 2.0, stars: 'five' },
   { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Share it on Google?', link: 'Leave a review' },
-  { t: 'd', from: 6, who: 'b', d: 0.9, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months, and spiders move in for winter. Want a visit?" },
+  { t: 'd', from: 6, who: 'b', d: 0.7, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months, and spiders move in for winter. Want a visit?" },
   { t: 'd', from: 7, who: 'c', d: 0.6, text: 'Yes please! Is Tuesday open?' },
   { t: 'd', from: 7, who: 'b', d: 1.7, text: "You're booked: Tue 10:00 AM." },
 ];
 
-/** When the replies, and then the bookings, are all in: their count shows then. */
+/** When everything a scene has to tell has been seen: its last text, or its landing. */
+const endOf = (cur: number) => Math.max(cur === 0 ? 2 : SCENES[cur].land ?? 0, ...BUBBLES.filter(b => b.from === cur).map(b => b.d));
+
+/** When the texts have all gone out, and in the next scene the replies and then the
+ *  bookings are all in: their count shows then. */
+const SENT_AT = 1.4;
 const REPLIED_AT = 0.8;
 const BOOKED_AT = 1.4;
 
@@ -127,29 +133,37 @@ function sceneFromHash(): number {
   return n >= 1 && n <= SCENES.length ? n - 1 : 0;
 }
 
-export function Story() {
+export function Story({ onCall }: {
+  /** Set when the call step shows the story itself: how to get back to it. */
+  onCall?: (back: boolean) => void;
+} = {}) {
   // The scene lives in the URL hash, which the server never sees.
-  return useHydrated() ? <StoryPlayer /> : <FlowFrame step="story"><main className={f.body} /></FlowFrame>;
+  return useHydrated() ? <StoryPlayer onCall={onCall} /> : <FlowFrame step="story"><main className={f.body} /></FlowFrame>;
 }
 
-function StoryPlayer() {
-  const [cur, setCur] = useState(sceneFromHash);
-  const [prev, setPrev] = useState(cur);
-  // Another part of the demo needs the internet. If it can't be loaded, the closing
-  // screen (already loaded with this page) opens right here.
-  const [offlineEnd, setOfflineEnd] = useState(false);
-  const showEnd = useCallback(() => setOfflineEnd(true), []);
-  const { push, cancel, checking: leaving } = useCheckedPush(showEnd);
+function StoryPlayer({ onCall }: { onCall?: (back: boolean) => void }) {
+  // A scene plays when it is reached going forward. Any other way it is shown as it ended.
+  const [{ cur, moving }, setAt] = useState(() => { const at = sceneFromHash(); return { cur: at, moving: at === 0 }; });
+  const settle = useCallback(() => setAt(a => (a.moving ? { cur: a.cur, moving: false } : a)), []);
+  useSettle(settle);
+  // The closing screen is loaded with this page. It opens right here when the rest
+  // of the demo can't be loaded, and at the end of a Replay.
+  const [closing, setClosing] = useState(false);
+  const showEnd = useCallback(() => setClosing(true), []);
+  /** The agent being replayed: its scenes lead back to the closing screen. */
+  const [replaying, setReplaying] = useState<number | null>(null);
+  const { push, cancel, checking: leaving, offline } = useCheckedPush();
   const scene = SCENES[cur];
-  const forward = cur > prev;
+  const again = replaying !== null && scene.on === replaying;
 
   // Coming back from the dashboard (#8), the router writes the address only once
   // this page has rendered, so the first read above is too early.
   useLayoutEffect(() => {
     const at = sceneFromHash();
+    const asked = takeReplay();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the address, before the first paint
-    setPrev(takeReplay() && at > 0 ? at - 1 : at);
-    setCur(at);
+    setAt({ cur: at, moving: at === 0 || asked });
+    if (asked) setReplaying(SCENES[at].on);
   }, []);
 
   const stage = useRef<HTMLElement>(null);
@@ -166,25 +180,37 @@ function StoryPlayer() {
     if (to === cur) return;
     focusInside.current = !!stage.current?.contains(document.activeElement);
     cancel(); // moving inside the story means staying in it
-    setPrev(cur);
-    setCur(to);
+    setAt({ cur: to, moving: to > cur });
     markEntry(`#${to + 1}`);
   }, [cur, cancel]);
 
   // Only the Back button returns to this prospect's call; the step marker starts over.
-  const leave = useCallback((key: FlowStepKey, isBack = false) => {
+  const leave = useCallback(async (key: FlowStepKey, isBack = false) => {
+    if (key === 'story') { setClosing(false); go(0); return; }
+    if (key === 'call' && onCall) { onCall(isBack); return; }
     resumeOnArrival(isBack);
-    // The dashboard picks up the story's last board, so only the last scene hands it over.
+    // The dashboard picks up the story's last board, so only the last scene hands it
+    // over, and only once it says what is handed over.
+    if (key === 'dashboard' && cur === LAST) settle();
     const board = key === 'dashboard' && cur === LAST ? stage.current?.querySelector('[data-board]') : null;
     handOff(board ?? null, SCENES[LAST].d.rev, SCENES[LAST - 1].d.rev);
-    void push(flowHref(key));
-  }, [push, cur]);
+    const left = await push(flowHref(key), key === 'call' || closing ? undefined : showEnd);
+    if (!left) resumeOnArrival(false);
+  }, [push, cur, go, settle, onCall, closing, showEnd]);
 
-  const next = useCallback(() => (cur < LAST ? go(cur + 1) : leave('dashboard')), [cur, go, leave]);
-  const back = useCallback(() => (cur > 0 ? go(cur - 1) : leave('call', true)), [cur, go, leave]);
+  // A Replay ends where it was asked for.
+  const endReplay = useCallback(() => {
+    setReplaying(null);
+    setAt({ cur: LAST, moving: false });
+    markEntry(`#${LAST + 1}`);
+    setClosing(true);
+  }, []);
+  const closes = again && SCENES[cur + 1]?.on !== replaying;
+  const next = useCallback(() => { if (closes) endReplay(); else if (cur < LAST) go(cur + 1); else void leave('dashboard'); }, [cur, closes, endReplay, go, leave]);
+  const back = useCallback(() => { if (again) endReplay(); else if (cur > 0) go(cur - 1); else void leave('call', true); }, [cur, again, endReplay, go, leave]);
 
   useEffect(() => {
-    if (offlineEnd) return;
+    if (closing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const onControl = e.target instanceof Element && e.target.closest('button, a');
@@ -198,7 +224,7 @@ function StoryPlayer() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [next, back, go, offlineEnd]);
+  }, [next, back, go, closing]);
 
   // Tap the stage to advance, swipe either way. The last tap must not walk out
   // of the story by accident: leaving it takes the button.
@@ -210,28 +236,30 @@ function StoryPlayer() {
     const dx = e.clientX - start.current.x;
     const dy = e.clientY - start.current.y;
     start.current = null;
-    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) { swiped.current = true; go(cur + (dx < 0 ? 1 : -1)); }
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) { swiped.current = true; if (dx < 0) onward(); else if (cur > 0) back(); }
   };
-  const onTap = () => { if (swiped.current) swiped.current = false; else go(cur + 1); };
+  const onward = () => { if (cur < LAST || closes) next(); };
+  const onTap = () => { if (swiped.current) swiped.current = false; else onward(); };
 
-  const closeOffline = useCallback(() => setOfflineEnd(false), []);
-  const leaveOffline = useCallback((key: FlowStepKey) => { setOfflineEnd(false); leave(key); }, [leave]);
-  const replayOffline = (n: number) => {
-    setOfflineEnd(false);
+  // Read out after it is seen: the board at the landing, the rest when the scene is over.
+  const playing = moving && canMove();
+  const landed = useLanded(`board ${cur}`, scene.land ?? 0, playing);
+  const told = useLanded(`scene ${cur}`, endOf(cur), playing);
+
+  const replay = (n: number) => {
     takeReplay();
-    setPrev(n - 2);
-    setCur(n - 1);
+    setClosing(false);
+    setReplaying(SCENES[n - 1].on);
+    setAt({ cur: n - 1, moving: true });
     markEntry(`#${n}`);
   };
-  if (offlineEnd) return <YourTurn onBack={closeOffline} onLeave={leaveOffline} onReplay={replayOffline} />;
+  if (closing) return <YourTurn onBack={() => setClosing(false)} onLeave={leave} onReplay={replay} offline={offline} />;
 
-  // Going back shows a scene as it ended.
-  const moving = forward || (cur === 0 && prev === 0);
   return (
     <FlowFrame
-      step="story" onLeave={leave}
+      step="story" onLeave={leave} offline={offline}
       bar={<>
-        <button type="button" className={`${f.btn} ${f.ghost} ${f.round}`} onClick={back} aria-label={cur === 0 ? 'Back to your call' : 'Previous scene'}><CaretLeft weight="bold" aria-hidden /></button>
+        <button type="button" className={`${f.btn} ${f.ghost} ${f.round}`} onClick={back} aria-label={again ? 'Back to your turn' : cur === 0 ? 'Back to your call' : 'Previous scene'}><CaretLeft weight="bold" aria-hidden /></button>
         {/* On a phone the marks only show the place: too close together to be buttons. */}
         <span className={s.place} aria-hidden data-place>
           {SCENES.map((_, i) => <i key={i} className={i === cur ? s.sceneOn : i < cur ? s.sceneDone : undefined} />)}
@@ -246,35 +274,33 @@ function StoryPlayer() {
             />
           ))}
         </div>
-        <button type="button" className={f.btn} onClick={next} aria-busy={leaving} aria-label={cur === LAST ? 'Next: the dashboard' : 'Next scene'}>
-          Next{leaving ? <CircleNotch className={f.spin} weight="bold" aria-hidden /> : <CaretRight weight="bold" aria-hidden />}
-        </button>
+        <OnwardButton label={closes ? 'Next: your turn' : cur === LAST ? 'Next: the dashboard' : 'Next scene'} onClick={next} checking={leaving}>Next</OnwardButton>
       </>}
     >
       {/* Tapping the stage is a shortcut; the buttons and keys do the same job. */}
       <main ref={stage} tabIndex={-1} className={s.stage} onPointerDown={onDown} onPointerUp={onUp} onClick={onTap} data-scene={cur + 1} data-still={moving ? undefined : ''}>
         <section className={s.panel}>
           <Line scene={scene} />
-          <Title key={`t${cur}`} cur={cur} />
-          <ScenePicture key={cur} cur={cur} />
+          <Title key={`t${cur}`} cur={cur} landed={landed} />
+          <div className={s.picture} aria-hidden={!told}><ScenePicture key={cur} cur={cur} /></div>
         </section>
-        {cur !== 5 && <PhoneScreen cur={cur} forward={forward} />}
-        <Scoreboard cur={cur} scene={scene} before={SCENES[prev].d} forward={forward} />
-        {cur === LAST && forward && <Flight stage={stage} />}
+        {cur !== 5 && <PhoneScreen cur={cur} moving={moving} told={told} />}
+        <Scoreboard cur={cur} moving={moving} landed={landed} />
+        {cur === LAST && moving && <Flight stage={stage} />}
       </main>
-      <p className={f.sr} aria-live="polite">Scene {cur + 1} of {SCENES.length}. {scene.say}</p>
+      <p className={f.sr} aria-live="polite">Scene {cur + 1} of {SCENES.length}. {told && <span>{scene.say}</span>}</p>
     </FlowFrame>
   );
 }
 
 /** A title that names the outcome comes with it; the last one stays up until then. */
-function Title({ cur }: { cur: number }) {
-  const { title, land } = SCENES[cur];
-  const early = title === 'Booked' ? SCENES[cur - 1].title : null;
+function Title({ cur, landed }: { cur: number; landed: boolean }) {
+  const { title, land, outcome } = SCENES[cur];
+  const early = outcome ? SCENES[cur - 1].title : null;
   return (
     <h1 className={`${f.h1} ${s.title} ${early ? s.late : ''}`} style={{ ...nameSize(title), ...(early ? delay(land!) : null) }}>
-      <span>{title}</span>
-      {early && <span className={s.was} style={nameSize(early)} aria-hidden>{early}</span>}
+      <span aria-hidden={early !== null && !landed}>{title}</span>
+      {early && <span className={s.was} style={nameSize(early)} aria-hidden={landed}>{early}</span>}
     </h1>
   );
 }
@@ -291,7 +317,8 @@ function Line({ scene }: { scene: Scene }) {
         const A = AGENT_ICONS[a.key];
         return <span key={a.key} style={{ left: `${(k + 1) * 20}%` }} className={`${f.stop} ${k === scene.on ? f.stopOn : k < scene.done ? f.stopDone : ''}`}><A weight="bold" /></span>;
       })}
-      <span className={`${s.rider} ${scene.at > 0 ? s.perched : ''}`} style={{ transform: `translateX(${scene.at * 20}%)` }}><span className={f.token}>J</span></span>
+      {/* On his agent's shoulder: the far one when the next agent is the busy one. */}
+      <span className={`${s.rider} ${scene.at > 0 ? s.perched : ''} ${scene.on >= scene.at ? s.clear : ''}`} style={{ transform: `translateX(${scene.at * 20}%)` }}><span className={f.token}>J</span></span>
     </div>
   );
 }
@@ -304,7 +331,7 @@ function ScenePicture({ cur }: { cur: number }) {
   switch (cur) {
     case 0: return (
       <div className={`${s.x} ${s.meet}`} role="group" aria-label={`Jordan Ellis, a made-up lead. Five agents work as one crew: ${FLOW_AGENTS.map(a => a.name).join(', ')}`}>
-        <span className={`${s.face} ${s.pop}`} style={delay(0.15)} aria-hidden>J</span>
+        <span className={`${s.face} ${s.pop}`} style={delay(0)} aria-hidden>J</span>
         <p>(801) 555-0142</p>
       </div>
     );
@@ -376,7 +403,7 @@ function ScenePicture({ cur }: { cur: number }) {
     default: return (
       <div className={s.x}>
         <div className={s.count} role="img" aria-label={cur === 6 ? '240 past customers on the old list. Texts go out to all 240.' : 'Of the 240 texted, 31 replied and 9 booked.'}>
-          <span><strong>240</strong><small><i className={s.texted} />texted</small></span>
+          <span className={cur === LAST ? undefined : s.pop} style={cur === LAST ? undefined : delay(SENT_AT)}><strong>240</strong><small><i className={s.texted} />texted</small></span>
           {cur === LAST && <>
             <span className={s.pop} style={delay(REPLIED_AT)}><strong>31</strong><small><i className={s.replied} />replied</small></span>
             <span className={s.pop} style={delay(BOOKED_AT)}><strong>9</strong><small><i className={s.booked} />booked</small></span>
@@ -421,7 +448,7 @@ function Flight({ stage }: { stage: RefObject<HTMLElement | null> }) {
         { transform: at(a.x, a.y + a.h / 2, 1), opacity: 1, easing: 'cubic-bezier(.4, 0, .6, 1)' },
         { transform: at((a.x + b.x) / 2, (a.y + a.h / 2 + Math.min(a.y, b.y)) / 2 - 12, 1.5), opacity: 1, easing: 'cubic-bezier(.4, 0, .8, 1)' },
         { transform: at(b.x, b.y + b.h - 3, 1), opacity: 1 },
-      ], { duration: FLY_TIME * 1000, delay: (FLY_AT + i * FLY_GAP) * 1000 });
+      ], { duration: (FLOWN - FLY_AT - i * FLY_GAP) * 1000, delay: (FLY_AT + i * FLY_GAP) * 1000 });
     });
     return () => { birds.forEach(b => b.cancel()); layer.replaceChildren(); };
   }, [stage]);
@@ -476,13 +503,14 @@ function playThread(list: HTMLElement, dots: HTMLElement, { first, push }: Fit):
     frames.push({ ...frame, offset: Math.min(1, Math.max(last, at / total)) });
   };
   key(slide, 0, { transform: `translateY(${y}px)` });
-  key(typing, 0, { opacity: 0 });
+  // An empty chat has the dots from its first frame.
+  key(typing, 0, { opacity: older ? 0 : 1 });
   for (const k of fresh) {
     const at = Number(k.dataset.at);
     const to = below(k);
     if (k.dataset.who === 'b') {
-      key(typing, at - TYPE, { opacity: 0 }); key(typing, at - TYPE + 0.12, { opacity: 1 });
-      key(typing, at - 0.02, { opacity: 1 }); key(typing, at, { opacity: 0 });
+      if (older || k !== fresh[0]) { key(typing, at - TYPE, { opacity: 0 }); key(typing, at - TYPE + 0.12, { opacity: 1 }); }
+      key(typing, at + 0.04, { opacity: 1 }); key(typing, at + 0.08, { opacity: 0 });
       if (older || k !== fresh[0]) {
         key(slide, at - TYPE, { transform: `translateY(${y}px)`, easing: EASE });
         y = Math.max(to, y - 46);
@@ -503,7 +531,7 @@ function playThread(list: HTMLElement, dots: HTMLElement, { first, push }: Fit):
   ];
 }
 
-function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
+function PhoneScreen({ cur, moving, told }: { cur: number; moving: boolean; told: boolean }) {
   const { thread } = SCENES[cur];
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -512,29 +540,30 @@ function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
     const [b, l, d] = [box.current, list.current, dots.current];
     if (!b || !l || !d) return;
     const fit = fitThread(b, l);
-    const playing = forward && canMove() ? playThread(l, d, fit) : [];
+    const playing = moving && canMove() ? playThread(l, d, fit) : [];
     const watch = new ResizeObserver(() => fitThread(b, l));
     watch.observe(b);
     return () => { watch.disconnect(); playing.forEach(p => p.cancel()); };
-  }, [cur, forward]);
+  }, [cur, moving]);
   return (
-    <div className={s.phone}>
+    <div className={s.phone} data-below>
       {/* The call, and each text the agents send, goes to the phone. The last scene is a reply. */}
       <span className={s.wire} key={cur} aria-hidden>{cur !== LAST && <i />}</span>
-      <Phone label="Customer's phone" avatar={<span className={f.avatar} aria-hidden><Bug weight="bold" /></span>} name="Bramblecrest" big={cur === 0}>
+      <Phone label="Customer's phone" avatar={<span className={f.avatar} aria-hidden><Bug weight="bold" /></span>} name="Bramblecrest">
         {cur === 0 ? (
-          <div className={s.calling} role="img" aria-label="Jordan Ellis, (801) 555-0142, a made-up lead, calls Bramblecrest. It rings and nobody answers.">
+          <div className={s.calling} role="img" aria-hidden={!told} aria-label="Jordan Ellis, (801) 555-0142, a made-up lead, calls Bramblecrest. It rings and nobody answers.">
             <span className={s.ringing}><PhoneIcon weight="bold" /></span>
             <span className={s.missed}><PhoneX weight="bold" /></span>
             <b>Missed call</b>
           </div>
         ) : thread && (
           <div className={s.threadBox}>
-            <div ref={box} className={s.thread} role="log" aria-label="Text messages" tabIndex={0}>
+            <div ref={box} className={s.thread} role="log" aria-live="off" aria-label="Text messages" tabIndex={0}>
+              {/* What lands is read out once, by the scene's own line. */}
               <div ref={list} className={s.list}>
                 {BUBBLES.map((b, i) => b.t === thread && b.from <= cur && (
                   <div
-                    key={i} data-who={b.who} data-at={b.from === cur ? b.d : undefined}
+                    key={i} aria-hidden={b.from === cur && !told} data-who={b.who} data-at={b.from === cur ? b.d : undefined}
                     className={`${s.msg} ${b.who === 'b' ? s.b : s.c} ${b.gap ? s.gap : ''} ${b.day ? s.dated : ''}`}
                   >
                     {b.day && <small aria-label={`Day ${b.day}`}><CalendarBlank weight="bold" aria-hidden />{b.day}</small>}
@@ -555,29 +584,26 @@ function PhoneScreen({ cur, forward }: { cur: number; forward: boolean }) {
   );
 }
 
-/** The board changes place, and in some scenes size. Same size: it slides there with
- *  its numbers on. A new size: its sheet grows into the new place and the numbers
- *  come up on it. Down to the phone's strip: it only fades in, so no big blank
- *  sheet sweeps across the picture. */
-function useMorph(board: RefObject<HTMLElement | null>, scene: number) {
+/** The board changes place and size from scene to scene, and travels there with its
+ *  numbers on. Between the phone's strip and its full size it is simply there:
+ *  nothing big sweeps across the picture. On a phone the conversation under it
+ *  moves along. */
+function useTravel(board: RefObject<HTMLElement | null>, scene: number, moving: boolean) {
   const was = useRef<{ window: string; box: DOMRect } | null>(null);
   useLayoutEffect(() => {
     if (!board.current) return;
-    const [sheet, ...contents] = board.current.children;
-    const now = { window: `${window.innerWidth} ${window.innerHeight}`, box: sheet.getBoundingClientRect() };
+    const now = { window: `${window.innerWidth} ${window.innerHeight}`, box: board.current.getBoundingClientRect() };
     const last = was.current;
     was.current = now;
     if (!last || last.window !== now.window || !canMove()) return;
     const by = (k: 'left' | 'top' | 'width' | 'height') => last.box[k] - now.box[k];
-    const same = Math.abs(by('width')) < 1 && Math.abs(by('height')) < 1;
-    if (same && Math.abs(by('left')) < 1 && Math.abs(by('top')) < 1) return;
-    const moves = same
-      ? [board.current.animate([{ transform: `translate(${by('left')}px, ${by('top')}px)` }, { transform: 'none' }], { duration: 400, easing: EASE })]
-      : now.box.height < last.box.height / 2
-        ? [board.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350 })]
-        : morph(sheet, contents, last.box);
+    if ((['left', 'top', 'width', 'height'] as const).every(k => Math.abs(by(k)) < 1)) return;
+    if (last.box.width > now.box.width * 1.2 || Math.max(now.box.height / last.box.height, last.box.height / now.box.height) > 2) return;
+    const moves = [arrive(board.current, last.box)];
+    const below = board.current.parentElement?.querySelector('[data-below]');
+    if (below && Math.abs(by('height')) < 1 && Math.abs(by('left')) < 1) moves.push(below.animate([{ transform: `translateY(${by('top')}px)` }, { transform: 'none' }], { duration: 450, easing: EASE }));
     return () => moves.forEach(m => m.cancel());
-  }, [board, scene]);
+  }, [board, scene, moving]);
 }
 
 /** One number on the board. While its cause is still on the way it shows what it
@@ -594,30 +620,32 @@ function Figure({ now, was, land, name }: { now: string; was: string | null; lan
   );
 }
 
-/** The owner's side: the same light cards as the real dashboard. */
-function Scoreboard({ cur, scene, before, forward }: { cur: number; scene: Scene; before: Board; forward: boolean }) {
-  const { d, land = 0 } = scene;
+/** The owner's side: the same light cards as the real dashboard. A scene starts from
+ *  the board of the one before it, whichever scene he came from. */
+function Scoreboard({ cur, moving, landed }: { cur: number; moving: boolean; landed: boolean }) {
+  const { d, land = 0 } = SCENES[cur];
+  const before = moving && cur > 0 ? SCENES[cur - 1].d : d;
   const board = useRef<HTMLElement>(null);
-  useMorph(board, cur);
+  useTravel(board, cur, moving);
   const show = (k: keyof Board, v: Board) => (k === 'rev' ? money(v.rev) : k === 'resp' ? (v.resp === null ? '-' : `${v.resp}s`) : String(v[k]));
   const figure = (k: keyof Board, name: string) => (
-    <Figure now={show(k, d)} was={forward && before[k] !== d[k] ? show(k, before) : null} land={land} name={name} />
+    <Figure now={show(k, d)} was={before[k] !== d[k] ? show(k, before) : null} land={land} name={name} />
   );
+  const said = landed ? d : before;
   const stats: Array<{ k: keyof Board; n: string; say: string }> = [
-    { k: 'leads', n: 'Leads', say: `New leads: ${d.leads}` },
-    { k: 'resp', n: 'Speed', say: d.resp === null ? 'Response time: none yet' : `Response time: ${d.resp} seconds` },
-    { k: 'booked', n: 'Booked', say: `Jobs booked: ${d.booked}` },
-    { k: 'revs', n: 'Reviews', say: `Reviews: ${d.revs}${d.revs ? ', 5 stars' : ''}` },
+    { k: 'leads', n: 'Leads', say: `New leads: ${said.leads}` },
+    { k: 'resp', n: 'Speed', say: said.resp === null ? 'Response time: none yet' : `Response time: ${said.resp} seconds` },
+    { k: 'booked', n: 'Booked', say: `Jobs booked: ${said.booked}` },
+    { k: 'revs', n: 'Reviews', say: `Reviews: ${said.revs}${said.revs ? ', 5 stars' : ''}` },
   ];
   // A dot leaves for the board when something is about to change on it. In the last
   // scene the nine bookings do that themselves.
-  const sends = forward && cur !== LAST && scene.land !== undefined;
+  const sends = moving && cur !== LAST && SCENES[cur].land !== undefined;
   return (
     <section ref={board} className={s.board} aria-label="Dashboard numbers" data-board>
-      <span className={s.sheet} aria-hidden />
-      <div key={`r${cur}`} role="group" aria-label={`Revenue booked: ${money(d.rev)}`} className={s.rev}>
+      <div key={`r${cur}`} role="group" aria-label={`Revenue booked: ${money(said.rev)}`} className={s.rev}>
         {figure('rev', 'Revenue')}
-        <Stairs slots={10} filled={d.booked} grown={forward ? before.booked : d.booked} delay={d.booked > 1 ? FLY_AT + FLY_TIME : land} gap={FLY_GAP} />
+        <Stairs slots={10} filled={d.booked} grown={before.booked} delay={land} />
       </div>
       <div className={s.stats}>
         {stats.map(t => <div key={`${t.k}${cur}`} role="group" aria-label={t.say}>{figure(t.k, t.n)}</div>)}

@@ -1,14 +1,14 @@
 'use client';
 import { useCallback, useState, type CSSProperties, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
 import { ArrowCounterClockwise, CaretLeft, ChatCircle, Check, PhoneX, Play, Plus, Star } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES, type FlowAgentKey } from '@/lib/demo-flow/names';
 import { flowHref, sceneHref, type FlowStepKey } from '@/lib/demo-flow/steps';
-import { loadSession, startRun } from '@/lib/demo-flow/store';
+import { keepPick, keptPick, loadSession } from '@/lib/demo-flow/store';
 import { AGENT_ICONS, BizAvatar, FlowFrame, nameSize, useFlowKeys } from './FlowChrome';
-import { askReplay } from './motion';
+import { askReplay, takeReplay } from './motion';
 import { Stairs } from './Stairs';
+import { useCheckedPush } from './useCheckedPush';
 import s from './flow.module.css';
 
 /** Each agent's scene from the story, in miniature and without its numbers: those
@@ -29,36 +29,40 @@ const SCENE_OF: Record<FlowAgentKey, number> = {
 // The closing screen. Picking a tile is for the conversation in the room: it
 // saves nothing and sends nothing. The business and the agent they start with
 // are joined at the top, and Replay shows that agent's scene once more.
-export function YourTurn({ onBack, onLeave, onReplay }: {
-  /** Set when the story shows this screen itself because the internet dropped. */
+export function YourTurn({ onBack, onLeave, onReplay, offline = false }: {
+  /** Set when the page before this one shows it itself: no connection, or after Replay. */
   onBack?: () => void;
   onLeave?: (key: FlowStepKey) => void;
   onReplay?: (scene: number) => void;
+  offline?: boolean;
 }) {
-  const router = useRouter();
+  const { push, offline: stuck } = useCheckedPush();
   const hydrated = useHydrated();
   const biz = hydrated ? loadSession() : null;
-  const [picked, setPicked] = useState<FlowAgentKey | null>(null);
-  const back = useCallback(() => (onBack ? onBack() : router.push(flowHref('dashboard'))), [onBack, router]);
+  const [picked, setPicked] = useState(keptPick);
+  const pick = (key: FlowAgentKey) => { keepPick(key); setPicked(key); };
+  const go = useCallback((key: FlowStepKey) => {
+    if (onLeave) onLeave(key);
+    else if (onBack && key === 'dashboard') onBack();
+    else void push(flowHref(key));
+  }, [onLeave, onBack, push]);
+  const back = useCallback(() => (onBack ? onBack() : go('dashboard')), [onBack, go]);
   useFlowKeys(null, back);
-  const restart = () => {
-    startRun();
-    if (onLeave) onLeave('call'); else router.push(flowHref('call'));
-  };
-  const replay = (key: FlowAgentKey) => {
+  const replay = async (key: FlowAgentKey) => {
     askReplay();
-    if (onReplay) onReplay(SCENE_OF[key]); else router.push(sceneHref(SCENE_OF[key]));
+    if (onReplay) onReplay(SCENE_OF[key]);
+    else if (!(await push(sceneHref(SCENE_OF[key])))) takeReplay(); // not going after all
   };
   const name = biz?.businessName;
   const PickedIcon = picked && AGENT_ICONS[picked];
 
   return (
     <FlowFrame
-      step="turn" onLeave={onLeave}
+      step="turn" onLeave={go} offline={offline || stuck}
       bar={<>
         <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={back} aria-label="Back"><CaretLeft weight="bold" aria-hidden /></button>
         <span className={s.ends}>
-          <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={restart} aria-label="Start a new demo"><ArrowCounterClockwise weight="bold" aria-hidden /></button>
+          <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={() => go('call')} aria-label="Start a new demo"><ArrowCounterClockwise weight="bold" aria-hidden /></button>
           {picked && <button type="button" className={`${s.btn} ${s.landed}`} onClick={() => replay(picked)} aria-label={`Replay ${FLOW_AGENT_NAMES[picked]} from the story`}><Play weight="fill" aria-hidden />Replay</button>}
         </span>
       </>}
@@ -70,7 +74,7 @@ export function YourTurn({ onBack, onLeave, onReplay }: {
               <BizAvatar biz={biz} />
               {PickedIcon && <span key={picked} className={s.joined} aria-hidden><PickedIcon weight="bold" /></span>}
             </span>
-            <h1 className={s.h1}>{name ? <><small>Now </small>{name}</> : 'Now yours'}</h1>
+            <h1 className={s.h1} style={nameSize(name ?? 'yours')}>{name ? <><small>Now </small>{name}</> : 'Now yours'}</h1>
           </div>
           <fieldset className={s.pick}>
             <legend>Start with</legend>
@@ -79,7 +83,7 @@ export function YourTurn({ onBack, onLeave, onReplay }: {
                 const AgentIcon = AGENT_ICONS[a.key];
                 return (
                   <label key={a.key} className={s.agent} style={{ '--d': `${0.35 + i * 0.08}s` } as CSSProperties}>
-                    <input type="radio" name="agent" value={a.key} checked={picked === a.key} onChange={() => setPicked(a.key)} />
+                    <input type="radio" name="agent" value={a.key} checked={picked === a.key} onChange={() => pick(a.key)} />
                     <span className={s.stop} aria-hidden><AgentIcon weight="bold" /></span>
                     <span className={s.recap} aria-hidden>{RECAP[a.key]}</span>
                     <b style={nameSize(a.name)}>{a.name}</b>

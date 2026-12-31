@@ -3,7 +3,7 @@ import { useEffect, type CSSProperties, type MouseEvent, type ReactNode } from '
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, type Icon,
+  CaretRight, CircleNotch, Lightning, Phone, Plant, Play, SquaresFour, Star, Storefront, ArrowsClockwise, WifiSlash, type Icon,
 } from '@phosphor-icons/react';
 import { FLOW_STEPS, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { FLOW_COMPANY_NAME, FLOW_PRODUCT_NAME, type FlowAgentKey } from '@/lib/demo-flow/names';
@@ -27,13 +27,16 @@ const NAME_BY_LOGO = FLOW_PRODUCT_NAME === FLOW_COMPANY_NAME ? null : FLOW_PRODU
 export const nameSize = (name: string) =>
   ({ '--len': name.length, '--word': Math.max(...name.split(/\s+/).map(w => w.length)) }) as CSSProperties;
 
+type Leaving = {
+  /** Take over the marker's links, to check for a connection first. */
+  onLeave?: (key: FlowStepKey) => void;
+  /** They asked for another page and there is no connection: say so, quietly. */
+  offline?: boolean;
+};
+
 /** Logo + the 4-step marker. State reads by shape: a pill with an icon is now, a
  *  solid dot is done, a hollow dot is still to come. */
-export function FlowHeader({ step, onLeave }: {
-  step: FlowStepKey;
-  /** Take over the marker's links (the story checks for a connection first). */
-  onLeave?: (key: FlowStepKey) => void;
-}) {
+export function FlowHeader({ step, onLeave, offline = false }: Leaving & { step: FlowStepKey }) {
   const now = FLOW_STEPS.findIndex(x => x.key === step);
   const path = usePathname();
   // A refresh here must still know the run. The call step does this for itself.
@@ -51,6 +54,9 @@ export function FlowHeader({ step, onLeave }: {
         <img className={s.logo} src="/logo-automate-ai-solutions-white-orange-transparent.png" alt={FLOW_COMPANY_NAME} />
       </div>
       {NAME_BY_LOGO && <p className={s.product}>{NAME_BY_LOGO}</p>}
+      <span className={s.offline} role="status">
+        {offline && <><WifiSlash weight="bold" aria-hidden /><span className={s.sr}>No internet connection. This page stays open.</span></>}
+      </span>
       <nav aria-label="Demo progress">
         <ol className={s.steps}>
           {FLOW_STEPS.map((x, i) => {
@@ -80,12 +86,23 @@ export function FlowHeader({ step, onLeave }: {
   );
 }
 
-export function FlowFrame({ step, children, bar, onLeave }: {
-  step: FlowStepKey; children: ReactNode; bar?: ReactNode; onLeave?: (key: FlowStepKey) => void;
+/** The way forward: the arrow turns into a spinner while the next page is checked. */
+export function OnwardButton({ label, onClick, checking = false, quiet = false, children }: {
+  label: string; onClick: () => void; checking?: boolean; quiet?: boolean; children: ReactNode;
+}) {
+  return (
+    <button type="button" className={`${s.btn} ${quiet ? s.ghost : ''}`} onClick={onClick} aria-busy={checking} aria-label={label}>
+      {children}{checking ? <CircleNotch className={s.spin} weight="bold" aria-hidden /> : <CaretRight weight="bold" aria-hidden />}
+    </button>
+  );
+}
+
+export function FlowFrame({ step, children, bar, onLeave, offline }: Leaving & {
+  step: FlowStepKey; children: ReactNode; bar?: ReactNode;
 }) {
   return (
     <div className={s.frame}>
-      <FlowHeader step={step} onLeave={onLeave} />
+      <FlowHeader step={step} onLeave={onLeave} offline={offline} />
       {children}
       {bar && <footer className={s.bar}>{bar}</footer>}
     </div>
