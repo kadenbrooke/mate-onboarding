@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Reactivation } from '@/components/dash/types';
+import { FLOW_AGENT_NAMES } from '@/lib/demo-flow/names';
 import { arrive, canMove, EASE, onto, takeHandOff, useLanded, useSettle } from './motion';
 import { Stairs } from './Stairs';
 import s from './flow.module.css';
@@ -13,11 +14,11 @@ const covered = () => document.querySelector('[data-flow-over]') !== null;
 
 const realCard = () => ['zone-followup', MONEY_CARD_ID].map(id => document.getElementById(id)).find(el => el?.offsetParent) ?? null;
 
-// Where the demo lands on the dashboard: the Follow-Up Engine's four numbers,
+// Where the demo lands on the dashboard: the four numbers of its last agent,
 // read from the same row the real card draws, over the dimmed dashboard. It is
 // the story's board, carried over: it comes from where that stood, still showing the
 // story's ten jobs. Then the one that wasn't a win-back leaves, and once it is gone
-// what is left is the follow-up engine's own nine. "Explore" sets it down on the real
+// what is left is that agent's own nine. "Explore" sets it down on the real
 // card, left outlined, with the rest of the dashboard free to use.
 /** When Jordan's job has left the card, in seconds. */
 const GONE = 1.9;
@@ -110,7 +111,7 @@ export function MoneySpotlight({ reactivation }: { reactivation: Reactivation })
           <section ref={card} className={s.money} tabIndex={-1} aria-labelledby="flow-money-title">
             <p className={s.sr} role="status">{landed ? `${total} recovered. ${contacted} texted, ${replied} replied, ${rebooked} booked.` : ''}</p>
             <div className={s.sum} aria-hidden={!landed}>
-              <h2 id="flow-money-title">Follow-up engine</h2>
+              <h2 id="flow-money-title">{FLOW_AGENT_NAMES.reactivator}</h2>
               <strong aria-label={`${total} recovered`}>{total}</strong>
               {other > 0 && <span className={s.before} aria-hidden><span>Revenue</span><b>{dollars(recovered_cents / 100 + other)}</b><Stairs slots={rebooked + 1} filled={rebooked + 1} /></span>}
               <Stairs slots={Math.min(rebooked, 24)} filled={Math.min(rebooked, 24)} />

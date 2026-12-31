@@ -292,6 +292,7 @@ describe('the money card', () => {
 
   it('shows ten jobs with $3,490, then nine with $3,141, and says only the second', async () => {
     const card = await open();
+    expect(within(card).getByRole('heading', { hidden: true })).toHaveTextContent(NAME.reactivator);
     const before = within(card).getByText('$3,490').parentElement!;
     expect(before.querySelectorAll('u')).toHaveLength(10);
     expect(within(card).getByText('10').parentElement).toHaveTextContent('910'); // one over the other

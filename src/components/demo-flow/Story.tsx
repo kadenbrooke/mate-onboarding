@@ -44,6 +44,9 @@ type Scene = {
 const FLY_AT = 1.8;
 const FLY_GAP = 0.06;
 const FLOWN = 2.8;
+// Nobody is sent to Google by a link: Jordan is asked, goes there and says so ("Done!",
+// at 5.2). Only then is there a review to count.
+const REVIEWED = 5.85;
 
 const SCENES: Scene[] = [
   { title: 'Jordan Ellis', done: 0, on: -1, at: 0, thread: null,
@@ -58,8 +61,8 @@ const SCENES: Scene[] = [
   { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j', land: 1.15, outcome: true,
     say: 'Jordan is booked for Thursday at 9 AM. The job lands on the calendar and $349 lands on the dashboard.',
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0 } },
-  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: 3.45,
-    say: `${NAME.reputation_builder}: after the job, a text asks Jordan for a rating. 4 or 5 stars goes to Google. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars and lands on Google.`,
+  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: REVIEWED,
+    say: `${NAME.reputation_builder}: after the job, a text asks Jordan for a rating. 4 or 5 stars gets a text asking for a Google review. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars, finds the business on Google and leaves a review.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
   { title: NAME.command_center, done: 3, on: 3, at: 4, thread: null,
     say: `${NAME.command_center}: the whole trail in one place. 1 lead, 47-second response, 1 job booked, $349 revenue and one 5-star review, all from Jordan Ellis, (801) 555-0142.`,
@@ -78,7 +81,7 @@ const FiveStars = ({ full = false }: { full?: boolean }) => (
 );
 
 /** `d` is when it lands, in seconds after the scene opens. */
-type Bubble = { t: 'j' | 'd'; from: number; who: 'b' | 'c'; d: number; gap?: boolean; day?: number; text?: string; stars?: 'ask' | 'five'; link?: string };
+type Bubble = { t: 'j' | 'd'; from: number; who: 'b' | 'c'; d: number; gap?: boolean; day?: number; text?: string; stars?: 'ask' | 'five' };
 const BUBBLES: Bubble[] = [
   { t: 'j', from: 1, who: 'b', d: 0.7, text: "Hi, this is Bramblecrest Pest Control. Sorry we missed your call! What's bugging you?" },
   { t: 'j', from: 1, who: 'c', d: 1.7, text: 'Ants. All over the kitchen.' },
@@ -94,7 +97,8 @@ const BUBBLES: Bubble[] = [
   { t: 'j', from: 3, who: 'b', d: 2.8, text: "We'll text when Sam is on the way." },
   { t: 'j', from: 4, who: 'b', d: 0.8, gap: true, text: 'Hope the ants are gone, Jordan! How did Sam do?', stars: 'ask' },
   { t: 'j', from: 4, who: 'c', d: 2.0, stars: 'five' },
-  { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Share it on Google?', link: 'Leave a review' },
+  { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Could you find us on Google and leave a review?' },
+  { t: 'j', from: 4, who: 'c', d: 5.2, gap: true, text: 'Done!' },
   { t: 'd', from: 6, who: 'b', d: 0.7, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months, and spiders move in for winter. Want a visit?" },
   { t: 'd', from: 7, who: 'c', d: 0.6, text: 'Yes please! Is Tuesday open?' },
   { t: 'd', from: 7, who: 'b', d: 1.7, text: "You're booked: Tue 10:00 AM." },
@@ -376,7 +380,7 @@ function ScenePicture({ cur }: { cur: number }) {
       </div>
     );
     case 4: return (
-      <div className={s.x} role="img" aria-label="4 or 5 stars goes to a public Google review; 1 to 3 stars goes to private feedback to the owner. Jordan gave 5 stars, so Jordan goes to Google.">
+      <div className={s.x} role="img" aria-label="4 or 5 stars: asked for a public Google review. 1 to 3 stars: private feedback to the owner. Jordan gave 5 stars and left a review on Google.">
         <div className={s.fork}>
           <span className={s.rated}>{[0, 1, 2, 3, 4].map(i => <Star key={i} className={s.pop} style={delay(2 + i * 0.09)} weight="fill" />)}</span>
           <svg className={s.split} viewBox="0 0 400 88" preserveAspectRatio="none">
@@ -385,7 +389,7 @@ function ScenePicture({ cur }: { cur: number }) {
             <path className={s.took} d="M200 0C200 52 96 34 96 88" />
           </svg>
           <span className={s.ball}><b /></span>
-          {/* Google lights when the five stars get there. */}
+          {/* The stars pick the way. Google lights only once the review is there. */}
           <span className={`${s.out} ${s.outOn}`}><GoogleLogo weight="bold" />Google<small>4-5<Star weight="fill" /></small></span>
           <span className={`${s.out} ${s.outOff}`}><User weight="bold" />Owner<small>1-3<Star weight="fill" /></small></span>
         </div>
@@ -572,7 +576,6 @@ function PhoneScreen({ cur, moving, told }: { cur: number; moving: boolean; told
                     <div className={`${f.bub} ${b.who === 'c' ? f.mine : ''}`}>
                       {b.text}
                       {b.stars && <div className={s.stars} role="img" aria-label={b.stars === 'five' ? '5 stars' : 'Tap a star to rate'}><FiveStars full={b.stars === 'five'} /></div>}
-                      {b.link && <span className={s.link}><Star weight="fill" aria-hidden />{b.link}</span>}
                     </div>
                   </div>
                 ))}
@@ -622,7 +625,7 @@ function Figure({ now, was, land, name }: { now: string; was: string | null; lan
   );
 }
 
-/** The owner's side: the same light cards as the real dashboard. A scene starts from
+/** The owner's side: the same cards as the dashboard it leads to. A scene starts from
  *  the board of the one before it, whichever scene he came from. */
 function Scoreboard({ cur, moving, landed }: { cur: number; moving: boolean; landed: boolean }) {
   const { d, land = 0 } = SCENES[cur];

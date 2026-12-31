@@ -6,6 +6,7 @@ import { useDashEditing } from '@/lib/dashEditing';
 import { MQ_DASH_MOBILE } from '@/lib/theme';
 import { flowHref, STORY_END_HREF, type FlowStepKey } from '@/lib/demo-flow/steps';
 import { inDashFlow, markDashFlow } from '@/lib/demo-flow/store';
+import { DASH_DARK_CSS } from './dashDark';
 import { FlowHeader, OnwardButton, useFlowKeys } from './FlowChrome';
 import { useCheckedPush } from './useCheckedPush';
 import { YourTurn } from './YourTurn';
@@ -43,8 +44,9 @@ export function DashFlowChrome() {
   return (
     <>
       {/* One logo on screen, not two. The buttons get a floor of their own: the
-          dashboard, and its tab bar on a phone, end above it. Drawn only here, so
-          no client's dashboard ever has these rules. */}
+          dashboard, and its tab bar on a phone, end above it. Both sets of rules are
+          drawn only here, so no client's dashboard ever has them. */}
+      <style>{DASH_DARK_CSS}</style>
       <style>{`
         .dash-topbar img { visibility: hidden; }
         .dash-topbar { padding-top: 20px !important; }

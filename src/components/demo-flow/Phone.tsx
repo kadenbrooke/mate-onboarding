@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import s from './flow.module.css';
 
-/** The one phone in the demo: a lit screen in a dark room. On a laptop it is a
+/** The one phone in the demo: a screen in a dark room. On a laptop it is a
  *  whole phone. On a real phone the viewer is already holding one, so only the
  *  conversation is drawn, as a card that is always shown whole. */
 export function Phone({ label, avatar, name, big = false, buzz = false, children }: {

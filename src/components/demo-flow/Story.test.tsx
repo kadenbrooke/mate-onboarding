@@ -27,7 +27,7 @@ describe('the board waits for its cause', () => {
   it.each([
     { scene: 2, cause: 0, now: ['New leads: 1', 'Response time: 47 seconds'], was: ['0', '-'] },
     { scene: 4, cause: 0, now: ['Jobs booked: 1', 'Revenue booked: $349'], was: ['0', '$0'] },
-    { scene: 5, cause: 1, now: ['Reviews: 1, 5 stars'], was: ['0'] },
+    { scene: 5, cause: 3, now: ['Reviews: 1, 5 stars'], was: ['0'] },
   ])('scene $scene keeps the last value until its text lands', ({ scene, cause, now, was }) => {
     open(scene - 1);
     next();
@@ -38,6 +38,21 @@ describe('the board waits for its cause', () => {
       expect(Number(old.dataset.was)).toBeGreaterThan(landsAt(cause));
     });
     expect(document.querySelectorAll('[data-was]')).toHaveLength(now.length); // nothing else moves
+  });
+
+  it('a review counts only after Jordan says it is left, which is after being asked', () => {
+    open(4);
+    next();
+    const texts = [...document.querySelectorAll<HTMLElement>('[data-at]')];
+    expect(texts.at(-2)).toHaveTextContent('Could you find us on Google and leave a review?');
+    expect(texts.at(-1)).toHaveTextContent('Done!');
+    const done = Number(texts.at(-1)!.dataset.at);
+    expect(Number(before(tile('Reviews: 1, 5 stars'))!.dataset.was)).toBeGreaterThan(done);
+    // Google lights in between: after "Done!", before the count.
+    const css = readFileSync(path.join(__dirname, 'story.module.css'), 'utf8');
+    const lit = Number(css.match(/\.outOn \{[^}]*animation: light \S+ ([\d.]+)s/)![1]);
+    expect(lit).toBeGreaterThan(done);
+    expect(lit).toBeLessThan(Number(before(tile('Reviews: 1, 5 stars'))!.dataset.was));
   });
 
   it('the last scene goes from $349 to $3,490 once the ninth booking is down', () => {
@@ -55,6 +70,19 @@ describe('the board waits for its cause', () => {
     expect(tile('Revenue booked: $349')).toBeInTheDocument();
     expect(document.querySelector('[data-was]')).toBeNull();
   });
+});
+
+it('nobody is sent a link to Google, in any scene', () => {
+  for (let scene = 1; scene <= 8; scene++) {
+    open(scene);
+    const all = `${document.body.textContent} ${[...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label')).join(' ')}`;
+    expect(all).not.toMatch(/\blinks?\b|https?:|www\.|share it|lands on Google|goes to Google/i);
+    for (const text of document.querySelectorAll('[data-who]')) {
+      expect(text.querySelector('a, button, [class*=link]')).toBeNull();
+      if (/Google/.test(text.textContent!)) expect(text).toHaveTextContent(/^Thank you! Could you find us on Google and leave a review\?$/);
+    }
+    cleanup();
+  }
 });
 
 describe('what a screen reader and a keyboard get', () => {

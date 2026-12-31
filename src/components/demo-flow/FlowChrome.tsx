@@ -126,22 +126,12 @@ export function useFlowKeys(next: (() => void) | null, back: (() => void) | null
   }, [next, back, enabled]);
 }
 
-/** Dark or white, whichever reads better on this #rrggbb. */
-function inkOn(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map(i => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#141414' : '#fff';
-}
-
-/** The prospect's initial on their brand color, or a storefront when we have no
- *  name. Their logo is never loaded: it sits on a server that isn't ours. */
+/** The prospect's initial in a ring of their brand color, or a storefront when we have
+ *  no name. A ring, because a full disc of any color would shout in this room. Their logo is never loaded: it sits on a server that isn't ours. */
 export function BizAvatar({ biz }: { biz: FlowBusiness | null }) {
   const initial = biz?.businessName?.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase();
-  const color = biz?.color;
   return (
-    <span className={s.avatar} style={color ? { background: color, color: inkOn(color) } : undefined} aria-hidden>
+    <span className={s.avatar} style={biz?.color ? { borderColor: biz.color } : undefined} aria-hidden>
       {initial ?? <Storefront weight="bold" />}
     </span>
   );
