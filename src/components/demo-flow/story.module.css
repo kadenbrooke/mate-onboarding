@@ -166,7 +166,7 @@
 @keyframes arrive { from { transform: none } 40% { transform: translateY(-5px) scale(1.14) } }
 .hit::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 999px; background: var(--or); transform-origin: left; animation: fill .5s calc(var(--d) + .04s) var(--out) backwards; }
 
-/* Command Center: the board has the stage to itself. */
+/* The fourth agent: the board has the stage to itself. */
 [data-scene="6"] .board { flex: 1; min-height: 0; padding: 14px; border-radius: 28px; background: var(--paper); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; }
 [data-scene="6"] .rev, [data-scene="6"] .stats > div { position: relative; border-radius: 16px; background: var(--card); padding: 12px 18px; }
 [data-scene="6"] .rev { gap: 6px; }

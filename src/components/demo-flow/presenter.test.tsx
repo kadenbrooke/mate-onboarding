@@ -9,6 +9,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { DashEditingProvider } from '@/lib/dashEditing';
+import { FLOW_AGENT_NAMES as NAME } from '@/lib/demo-flow/names';
 import { CallFlow } from './CallFlow';
 import { DashFlowChrome } from './DashFlowChrome';
 import { MONEY_CARD_ID, MoneySpotlight } from './MoneySpotlight';
@@ -142,23 +143,23 @@ describe('Replay', () => {
     net.mockImplementation(offline);
     await story(8);
     await press('Next: the dashboard');
-    await tick(() => { fireEvent.click(screen.getByLabelText('Cultivator')); });
+    await tick(() => { fireEvent.click(screen.getByLabelText(NAME.cultivator)); });
     await press(/^Replay/);
     expect(scene()).toBe('3');
     await press('Back to your turn');
-    expect(screen.getByLabelText('Cultivator')).toBeChecked();
+    expect(screen.getByLabelText(NAME.cultivator)).toBeChecked();
   });
 
   it('with one, the agent\'s last scene leads back to it too', async () => {
     at('/demo/your-turn');
     render(<YourTurn />);
-    await tick(() => { fireEvent.click(screen.getByLabelText('Cultivator')); });
+    await tick(() => { fireEvent.click(screen.getByLabelText(NAME.cultivator)); });
     await press(/^Replay/);
     expect(router.push).toHaveBeenCalledWith('/demo/story#3');
     await story(3);
     await press('Next scene');
     await press('Next: your turn');
-    expect(screen.getByLabelText('Cultivator')).toBeChecked();
+    expect(screen.getByLabelText(NAME.cultivator)).toBeChecked();
   });
 });
 
@@ -175,7 +176,7 @@ describe('a Replay he walks out of', () => {
     ['Home', () => fireEvent.keyDown(window, { key: 'Home' })],
     ['a scene dot', () => fireEvent.click(screen.getByLabelText(/^Scene 1 of 8/))],
   ])('with %s is over: Next goes through the whole story again', async (_name, away) => {
-    await replaying(2, 'First Responder');
+    await replaying(2, NAME.first_responder);
     await tick(away);
     for (const n of ['2', '3', '4', '5', '6', '7', '8']) {
       await press('Next scene');
@@ -185,10 +186,10 @@ describe('a Replay he walks out of', () => {
   });
 
   it('is still on between the scenes of the same agent', async () => {
-    await replaying(3, 'Cultivator');
+    await replaying(3, NAME.cultivator);
     await press('Next scene');
     await press('Back to your turn');
-    expect(screen.getByLabelText('Cultivator')).toBeChecked();
+    expect(screen.getByLabelText(NAME.cultivator)).toBeChecked();
   });
 });
 
@@ -338,7 +339,7 @@ describe('the money card', () => {
     render(<DashEditingProvider><MoneySpotlight reactivation={reactivation} /><DashFlowChrome /></DashEditingProvider>);
     await tick();
     await press('Next: your turn');
-    const choice = screen.getByLabelText('Cultivator');
+    const choice = screen.getByLabelText(NAME.cultivator);
     choice.focus();
     expect(fireEvent.keyDown(choice, { key: 'Tab' })).toBe(true); // the browser's own Tab
     expect(document.activeElement).toBe(choice);

@@ -47,28 +47,28 @@ const FLOWN = 2.8;
 
 const SCENES: Scene[] = [
   { title: 'Jordan Ellis', done: 0, on: -1, at: 0, thread: null,
-    say: `${FLOW_PRODUCT_NAME} demo. Follow one made-up lead, Jordan Ellis, through Bramblecrest Pest Control, a made-up Utah pest-control company. Tap, swipe or use the arrow keys to move.`,
+    say: `A demo of ${FLOW_PRODUCT_NAME}. Follow one made-up lead, Jordan Ellis, through Bramblecrest Pest Control, a made-up Utah pest-control company. Tap, swipe or use the arrow keys to move.`,
     d: { leads: 0, resp: null, booked: 0, rev: 0, revs: 0 } },
   { title: NAME.first_responder, done: 0, on: 0, at: 1, thread: 'j', land: 1.05,
-    say: `Jordan calls and nobody answers. ${NAME.first_responder} texts back in 47 seconds and qualifies the job: ants in a house in Lehi.`,
+    say: `${NAME.first_responder}: Jordan calls and nobody answers. A text goes back in 47 seconds and asks about the job: ants in a house in Lehi.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
   { title: NAME.cultivator, done: 1, on: 1, at: 2, thread: 'j',
-    say: `Jordan goes quiet. ${NAME.cultivator} follows up on days 2, 4 and 6. Jordan replies on day 7.`,
+    say: `${NAME.cultivator}: Jordan goes quiet. More texts go out on days 2, 4 and 6. Jordan replies on day 7.`,
     d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
   { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j', land: 1.15, outcome: true,
     say: 'Jordan is booked for Thursday at 9 AM. The job lands on the calendar and $349 lands on the dashboard.',
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0 } },
   { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: 3.45,
-    say: `After the job, ${NAME.reputation_builder} asks Jordan for a rating. 4 or 5 stars goes to Google. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars and lands on Google.`,
+    say: `${NAME.reputation_builder}: after the job, a text asks Jordan for a rating. 4 or 5 stars goes to Google. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars and lands on Google.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
   { title: NAME.command_center, done: 3, on: 3, at: 4, thread: null,
-    say: `${NAME.command_center} shows the whole trail in one place: 1 lead, 47-second response, 1 job booked, $349 revenue and one 5-star review, all from Jordan Ellis, (801) 555-0142.`,
+    say: `${NAME.command_center}: the whole trail in one place. 1 lead, 47-second response, 1 job booked, $349 revenue and one 5-star review, all from Jordan Ellis, (801) 555-0142.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
   { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd',
-    say: `${NAME.reactivator} texts an old customer list: 240 past customers who have not booked in over a year.`,
+    say: `${NAME.reactivator}: texts go out to an old customer list, 240 past customers who have not booked in over a year.`,
     d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
   { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd', land: FLOWN,
-    say: '31 past customers reply and 9 book. Booked jobs rise to 10 and revenue rises to $3,490.',
+    say: `${NAME.reactivator}: 31 past customers reply and 9 book. Booked jobs rise to 10 and revenue rises to $3,490.`,
     d: { leads: 1, resp: 47, booked: 10, rev: 3490, revs: 1 } },
 ];
 const LAST = SCENES.length - 1;
@@ -312,7 +312,7 @@ function Line({ scene }: { scene: Scene }) {
   return (
     <div
       className={s.line} role="img"
-      aria-label={`Agents: ${FLOW_AGENTS.map((a, k) => `${a.name} ${k === scene.on ? 'working now' : k < scene.done ? 'done' : 'waiting'}`).join(', ')}`}
+      aria-label={`Agents: ${FLOW_AGENTS.map((a, k) => `${a.name}: ${k === scene.on ? 'working now' : k < scene.done ? 'done' : 'waiting'}`).join(', ')}`}
     >
       <span className={f.railLine}><i style={{ transform: `scaleX(${scene.on === FLOW_AGENTS.length - 1 ? 1 : scene.at / 5})` }} /></span>
       {FLOW_AGENTS.map((a, k) => {
@@ -332,7 +332,7 @@ const Disc = ({ i: I, on = false, d }: { i: Icon; on?: boolean; d?: number }) =>
 function ScenePicture({ cur }: { cur: number }) {
   switch (cur) {
     case 0: return (
-      <div className={`${s.x} ${s.meet}`} role="group" aria-label={`Jordan Ellis, a made-up lead. Five agents work as one crew: ${FLOW_AGENTS.map(a => a.name).join(', ')}`}>
+      <div className={`${s.x} ${s.meet}`} role="group" aria-label={`Jordan Ellis, a made-up lead. Five agents, one crew: ${FLOW_AGENTS.map(a => a.name).join(', ')}`}>
         <span className={`${s.face} ${s.pop}`} style={delay(0)} aria-hidden>J</span>
         <p>(801) 555-0142</p>
       </div>

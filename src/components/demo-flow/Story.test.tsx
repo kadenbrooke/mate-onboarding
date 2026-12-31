@@ -84,7 +84,7 @@ describe('what a screen reader and a keyboard get', () => {
   it('keeps the focus in the scene when the conversation it was in goes away', () => {
     open(5);
     act(() => screen.getByRole('log').focus());
-    next(); // Command Center has no phone
+    next(); // the fourth agent has no phone
     expect(screen.queryByRole('log')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('main'));
   });

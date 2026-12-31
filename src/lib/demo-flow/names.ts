@@ -1,10 +1,12 @@
 // THE one place that names the product and its five agents in the sales demo
 // (/demo, /demo/story, /demo/your-turn, and the demo dashboard it opens).
 //
-// The names are being changed. These are today's names, as placeholders: edit
-// the `name` values here and the whole demo follows, including the crew card on
-// the public demo dashboard. Real clients never read this file: their crew
+// Edit the `name` values here and the whole demo follows, including the crew card
+// on the public demo dashboard. Real clients never read this file: their crew
 // labels come from lib/metrics/crew.ts.
+//
+// Each agent is named after its job, as an instruction ("Ask For Reviews"). So a
+// sentence never uses one as its subject: it stands alone, as a heading or a label.
 //
 // `key` is the stable id (it matches CREW_AGENTS / capability_key). Never edit
 // a key.
@@ -18,15 +20,15 @@ export type FlowAgentKey =
 
 /** Whose logo it is. It stays when the product is renamed. */
 export const FLOW_COMPANY_NAME: string = 'Auto Mate';
-export const FLOW_PRODUCT_NAME: string = 'Auto Mate';
+export const FLOW_PRODUCT_NAME: string = 'Text Customers Back';
 
 /** Story order. */
 export const FLOW_AGENTS: ReadonlyArray<{ key: FlowAgentKey; name: string }> = [
-  { key: 'first_responder', name: 'First Responder' },
-  { key: 'cultivator', name: 'Cultivator' },
-  { key: 'reputation_builder', name: 'Reputation Builder' },
-  { key: 'command_center', name: 'Command Center' },
-  { key: 'reactivator', name: 'Reactivator' },
+  { key: 'first_responder', name: 'Text Missed Callers' },
+  { key: 'cultivator', name: 'Follow Up With Leads' },
+  { key: 'reputation_builder', name: 'Ask For Reviews' },
+  { key: 'command_center', name: 'Show Me Money Made' },
+  { key: 'reactivator', name: 'Rebook Past Customers' },
 ];
 
 export const FLOW_AGENT_NAMES = Object.fromEntries(

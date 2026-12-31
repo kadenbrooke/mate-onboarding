@@ -63,7 +63,7 @@ export function YourTurn({ onBack, onLeave, onReplay, offline = false }: {
         <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={back} aria-label="Back"><CaretLeft weight="bold" aria-hidden /></button>
         <span className={s.ends}>
           <button type="button" className={`${s.btn} ${s.ghost} ${s.round}`} onClick={() => go('call')} aria-label="Start a new demo"><ArrowCounterClockwise weight="bold" aria-hidden /></button>
-          {picked && <button type="button" className={`${s.btn} ${s.landed}`} onClick={() => replay(picked)} aria-label={`Replay ${FLOW_AGENT_NAMES[picked]} from the story`}><Play weight="fill" aria-hidden />Replay</button>}
+          {picked && <button type="button" className={`${s.btn} ${s.landed}`} onClick={() => replay(picked)} aria-label={`Replay the story: ${FLOW_AGENT_NAMES[picked]}`}><Play weight="fill" aria-hidden />Replay</button>}
         </span>
       </>}
     >
