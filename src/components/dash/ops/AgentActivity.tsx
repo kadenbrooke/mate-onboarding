@@ -9,7 +9,11 @@ import { brandVar, CARD_TRACK, CARD_MUTED, NUM_TABLE, FONT_BODY } from '@/lib/th
 // busiest (or quietest) agent reads at a glance. Same horizontal-bar
 // pattern as City/Service so the tab reads as one system.
 
-export function AgentActivity({ events }: { events: ClientEvent[] }) {
+export function AgentActivity({ events, names }: {
+  events: ClientEvent[];
+  /** Display names by agent, for the public demo only. Clients see AGENT_LABELS. */
+  names?: Partial<Record<string, string>>;
+}) {
   const rows = agentActivity(events);
   const max = rows.length ? rows[0].count : 1;
 
@@ -24,10 +28,10 @@ export function AgentActivity({ events }: { events: ClientEvent[] }) {
           {rows.map(r => (
             <div key={r.agent} data-testid={`agent-bar-${r.agent}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{
-                fontSize: 11, fontFamily: FONT_BODY, width: 92, flexShrink: 0,
+                fontSize: 11, fontFamily: FONT_BODY, width: names ? 136 : 92, flexShrink: 0,
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               }}>
-                {AGENT_LABELS[r.agent] ?? r.agent}
+                {names?.[r.agent] ?? AGENT_LABELS[r.agent] ?? r.agent}
               </span>
               <div style={{ flex: 1, height: 10, background: CARD_TRACK, borderRadius: 99, overflow: 'hidden' }}>
                 <div style={{

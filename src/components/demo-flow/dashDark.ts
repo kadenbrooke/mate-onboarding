@@ -15,11 +15,14 @@ export const TONE = {
   text: '#ddd2c5', muted: '#b0a497', or: '#e14d1a', orDeep: '#c8410f', deep: '#171411',
 };
 
-const CARD = '#36302b';
+export const CARD = '#36302b';
+/** A note that floats over a chart, and small tags. Light enough to see, dark enough for muted words. */
+const CHIP = 'rgba(240, 226, 208, .05)';
 /** Behind things. A track is a groove in its card, so whatever fills it stands out. */
 export const SURFACES: Record<string, string> = {
   [BG_PAGE]: TONE.bg, [BG_SECTION]: '#2b2623', [BG_CARD]: CARD, '#fff': CARD,
   [TEXT_DARK]: TONE.raise, [TRACK_BEIGE]: TONE.bg, '#f6f3f0': '#47403a', '#fbeae7': '#4a322c', '#fff5f3': '#4a322c',
+  [BORDER_SOFT]: '#2b2623', // as a fill it is only ever the Coming soon badge
 };
 /** Words and icons: the same hue, light enough to read on a dark card. */
 export const INKS: Record<string, string> = {
@@ -27,6 +30,10 @@ export const INKS: Record<string, string> = {
   '#2f3a44': TONE.text, '#3d4852': TONE.muted,
   [FREE_GREEN]: '#6fc194', [STAGE_BOOKED]: '#84b9d8', [SCORE_AMBER]: '#dcae45', [SCORE_RED]: '#f2968a',
   [HUMAN_AMBER]: '#e0a05a', [LOST_BROWN]: '#cf9d81', '#e14d1a': '#f58d64',
+  // Colors of charts, when one is pointed at and its number is written in the same color.
+  '#e1774d': '#e79472', '#b86a4a': '#d09d88', '#8a5a42': '#bda395', '#6a4a38': '#b5a59c', '#3b76c4': '#87abdb', '#7d5bbe': '#b29ed9',
+  '#1f9490': '#64b5b2', '#9a5b2f': '#c5a288', '#a89e91': '#b0a79b', '#8a8378': '#aca79f', '#8a6a50': '#b8a494', '#a3603f': '#c8a08c',
+  '#6f5340': '#b4a69c', '#c98a4a': '#d29e69',
 };
 /** Fills that carry small white words. */
 export const LABELS: Record<string, string> = {
@@ -61,11 +68,11 @@ export const DASH_DARK_CSS = `
   .dash-shell, .dash-nav, .dash-topbar {
     color-scheme: dark;
     --card-bg: ${CARD}; --card-fg: ${TONE.text}; --card-muted: ${TONE.muted}; --card-faint: ${TONE.muted};
-    --card-hairline: ${TONE.hair}; --card-track: ${TONE.bg}; --card-chip: rgba(240, 226, 208, .1); --card-inset: ${TONE.card};
+    --card-hairline: ${TONE.hair}; --card-track: ${TONE.bg}; --card-chip: ${CHIP}; --card-inset: ${TONE.card};
   }
   [data-card-mode="light"], ${written('--card-bg', BG_CARD)} {
     --card-bg: ${CARD} !important; --card-fg: ${TONE.text} !important; --card-muted: ${TONE.muted} !important; --card-faint: ${TONE.muted} !important;
-    --card-hairline: ${TONE.hair} !important; --card-track: ${TONE.bg} !important; --card-chip: rgba(240, 226, 208, .1) !important; --card-inset: ${TONE.card} !important;
+    --card-hairline: ${TONE.hair} !important; --card-track: ${TONE.bg} !important; --card-chip: ${CHIP} !important; --card-inset: ${TONE.card} !important;
   }
   [data-card-mode="dark"], ${written('--card-bg', BG_DARK_CARD)} {
     --card-bg: ${TONE.deep} !important; --card-muted: ${TONE.muted} !important; --card-faint: ${TONE.muted} !important;
@@ -82,6 +89,11 @@ export const DASH_DARK_CSS = `
   /* Small words the light dashboard fades to half, or to three quarters. */
   ${[0.5, 0.55, 0.6].map(faded).join(', ')}, span[style*="opacity:0.6"], span[style*="opacity: 0.6"] { opacity: .8 !important; }
   ${[0.75, 0.8, 0.85].map(faded).join(', ')} { opacity: 1 !important; }
+  /* Days still ahead, and agents not running yet, stay a step quieter but can be read. */
+  [data-testid^="day-cell-"][style*="opacity:0.6"], [data-testid^="day-cell-"][style*="opacity: 0.6"] { opacity: .88 !important; }
+  [data-testid^="crew-row-"][data-live="false"] { opacity: 1 !important; }
+  /* A part of the dashboard that is not connected: the light one tints it pink. */
+  section[style*="7%, ${BG_SECTION}"], section[style*="7%, ${rgb(BG_SECTION)}"] { background: #3a2824 !important; }
   [style*="solid ${BORDER_SOFT}"], [style*="solid ${rgb(BORDER_SOFT)}"] { border-color: ${TONE.hair} !important; }
   [style*="6px 16px rgba(20,20,20"], [style*="rgba(20, 20, 20, 0.06) 0px 6px 16px"] { box-shadow: ${FINE}, 0 8px 20px rgba(12, 9, 7, .2) !important; }
   /* What can be pressed or typed in has an edge you can see. */

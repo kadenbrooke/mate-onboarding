@@ -137,14 +137,15 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // helper and its tests stay put for whenever business revenue gets its own
   // labelled home.
 
-  // Demo only: the crew card takes the demo's agent names (demo-flow/names.ts).
+  // Demo only: the crew, activity and follow-up cards take the demo's agent names (demo-flow/names.ts).
   const crewRoster = <CrewRoster capabilities={data.capabilities} names={isDemo ? FLOW_AGENT_NAMES : undefined} />;
+  const followUpName = isDemo ? FLOW_AGENT_NAMES.reactivator : 'Follow-up engine';
 
   // Calendar zone
   const calendarZone = <BookedCalendar appointments={data.appointments} />;
 
   // Follow-up zone
-  const followUpZone = <FollowUpZone reactivation={data.reactivation} wins={data.wins} />;
+  const followUpZone = <FollowUpZone reactivation={data.reactivation} wins={data.wins} name={followUpName} />;
 
   // Reputation zone
   const reputationZone = <ReputationZone reputation={data.reputation} reviews={data.reviews} />;
@@ -176,7 +177,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // Agent Activity (2026-07): pairs with Reply Time on the Agents tab --
   // speed (Reply Time) + volume (this) is the CEO-glance pair, not a pile
   // of extra agent stats.
-  const agentActivityCard = <AgentActivity events={data.events} />;
+  const agentActivityCard = <AgentActivity events={data.events} names={isDemo ? { ...FLOW_AGENT_NAMES, reputation: FLOW_AGENT_NAMES.reputation_builder } : undefined} />;
 
   // Lead-flow zone: trend on top, 2x2 stat grid below (quality gauge lives
   // on the HOT RIGHT NOW card since the 2026-07 merge).
@@ -213,7 +214,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       </SectionCard>
     ) },
     { id: 'zone-followup', x: 6, y: 2, w: 6, node: (
-      <SectionCard title="Follow-up engine" locked={lockFor('zone-followup')}><FollowUpZone reactivation={data.reactivation} wins={data.wins} showLabel={false} /></SectionCard>
+      <SectionCard title={followUpName} locked={lockFor('zone-followup')}><FollowUpZone reactivation={data.reactivation} wins={data.wins} name={followUpName} showLabel={false} /></SectionCard>
     ) },
     // Pipeline lives in the RIGHT column: the left stack (Lead flow + Speed +
     // Ads + Revenue) runs much taller than the right (Follow-up + Reputation +
@@ -284,8 +285,8 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       { id: 'm-revenue', node: mobileZone('zone-money', 'Revenue', moneyZone) },
       { id: 'm-ads', node: mobileZone('zone-ads', 'Ad performance', adPerformanceZone) },
       { id: 'm-followup', node: flowFocus
-        ? <div id={MONEY_CARD_ID}>{mobileZone('zone-followup', 'Follow-up engine', followUpZone)}</div>
-        : mobileZone('zone-followup', 'Follow-up engine', followUpZone) },
+        ? <div id={MONEY_CARD_ID}>{mobileZone('zone-followup', followUpName, followUpZone)}</div>
+        : mobileZone('zone-followup', followUpName, followUpZone) },
       { id: 'm-reputation', node: mobileZone('zone-reputation', 'Reputation', reputationZone) },
     ],
     crew: [

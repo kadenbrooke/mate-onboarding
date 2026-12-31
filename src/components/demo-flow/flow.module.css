@@ -222,7 +222,6 @@
 .few { width: 3.2em; flex-wrap: wrap; }
 .few i { width: .33em; height: .33em; border-radius: 999px; background: currentColor; opacity: .4; }
 .week .lit, .few .lit { background: var(--or); opacity: 1; }
-.recap .stairs u { background: var(--or); }
 .recap .stairs { width: 3.2em; height: 1.5em; gap: .12em; }
 
 /* On the demo dashboard: the same dark room, and the dashboard in its tones (dashDark.ts). */

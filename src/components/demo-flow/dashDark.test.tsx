@@ -2,8 +2,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Children, isValidElement, type ReactNode } from 'react';
-import { cleanup, render } from '@testing-library/react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { cleanup, render, screen } from '@testing-library/react';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const query = vi.hoisted(() => {
@@ -24,8 +24,10 @@ vi.mock('next/navigation', () => ({
 import DashLayout from '@/app/dash/[sessionId]/layout';
 import { DashEditingProvider } from '@/lib/dashEditing';
 import { DEMO_SESSION_ID } from '@/lib/portal/demo';
+import { AGENT_COLORS, BRAND_RAMP, SERVICE_RAMP, SOURCE_COLORS } from '@/lib/metrics/colors';
 import * as theme from '@/lib/theme';
-import { DASH_DARK_CSS, INKS, LABELS, MARKS, SURFACES, TONE } from './dashDark';
+import { ComingSoon } from '@/components/dash/ComingSoon';
+import { CARD, DASH_DARK_CSS, INKS, LABELS, MARKS, SURFACES, TONE } from './dashDark';
 import { DashFlowChrome } from './DashFlowChrome';
 
 beforeEach(() => { sessionStorage.clear(); });
@@ -46,6 +48,22 @@ describe('where the dark dashboard is', () => {
     expect(draw('').innerHTML).toBe('');
     expect(draw('?flow=1').innerHTML).toContain(TONE.bg);
     expect([...document.querySelectorAll('style')].map(x => x.textContent)).toContain(DASH_DARK_CSS);
+  });
+
+  it('is there before the first paint after a refresh, on an entry the demo has marked and no other', () => {
+    const firstPaint = (state: unknown) => {
+      window.history.replaceState(state, '', '/dash/demo');
+      document.head.innerHTML = '';
+      const served = document.createElement('div');
+      served.innerHTML = renderToString(<DashEditingProvider><DashFlowChrome /></DashEditingProvider>);
+      for (const x of served.querySelectorAll('script')) new Function(x.textContent!)();
+      return document.head.textContent;
+    };
+    for (const state of [null, {}, { demoRun: 'x' }, { demoDash: 'true' }]) expect(firstPaint(state)).toBe('');
+    expect(firstPaint({ demoDash: true })).toBe(DASH_DARK_CSS);
+    // Once the page is running it draws its own, and this one goes.
+    draw('?flow=1');
+    expect(document.head.textContent).toBe('');
   });
 
   it('cannot reach a client: their layout never mounts it', async () => {
@@ -80,6 +98,32 @@ describe('what it covers', () => {
   it('tells the color of words from the color behind them', () => {
     for (const css of hits({ background: theme.TEXT_DARK, color: '#fff' })) expect(css).not.toContain(`color: ${TONE.text}`);
     for (const css of hits({ borderColor: theme.TEXT_MUTED })) expect(css.trim()).toBe('');
+  });
+
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+    return (hi + .05) / (lo + .05);
+  };
+  /** The last value a rule sets for `prop` on this element. */
+  const set = (el: Element, prop: string) => [...DASH_DARK_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(([, sel]) => el.matches(sel.trim())).map(([, , body]) => body.match(new RegExp(`(?:^|[\\s;])${prop}: ([^;!]+)`))?.[1].trim()).filter(Boolean).at(-1);
+
+  it.each([...new Set([SOURCE_COLORS, AGENT_COLORS, SERVICE_RAMP, BRAND_RAMP].flatMap(c => Object.values(c)))])('can be read in a ring, pointed at a part in %s', color => {
+    const { container } = render(<svg><text fill={color}>26</text></svg>);
+    expect(contrast(set(container.querySelector('text')!, 'fill')!, CARD)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('can be read on the Coming soon badge', () => {
+    render(<ComingSoon zoneLabel="Reputation" description="Later" />);
+    const badge = screen.getByText('Coming soon');
+    expect(contrast(set(badge, 'color')!, set(badge, 'background')!)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('can be read on days still ahead and agents not running yet', () => {
+    const { container } = render(<><i data-testid="day-cell-30" style={{ opacity: 0.6 }} /><i data-testid="crew-row-x" data-live="false" style={{ opacity: 0.65 }} /></>);
+    for (const el of container.children) expect(Number(set(el, 'opacity'))).toBeGreaterThanOrEqual(.85);
   });
 
   it('knows every color the dashboard is written in', () => {
