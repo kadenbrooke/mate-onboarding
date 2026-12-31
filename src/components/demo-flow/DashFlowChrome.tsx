@@ -14,13 +14,17 @@ import s from './flow.module.css';
 
 const never = () => () => {};
 
-// A refresh on a page without ?flow=1 (the pipeline, the assistant): the server cannot
-// know it belongs to the demo, only this history entry does. So it sends the browser the
-// question, and the browser answers it before it paints anything. The same question as
-// inDashFlow, on an entry the demo itself has marked: the dashboard opened by itself, or
-// any client's, has no such mark.
+// A page the browser loads afresh. On the pipeline and the assistant the server cannot
+// know it belongs to the demo, only the history entry does, so it sends the browser the
+// question DashFlowChrome asks (?flow=1, or an entry the demo itself has marked), and the
+// browser answers it before it paints anything. The dashboard opened by itself, or any
+// client's, has neither. The layout puts this ahead of the page's own light frame: a slow
+// phone can paint that frame before it has read any further.
 const FIRST_PAINT = 'demo-first-paint';
-const firstPaint = `if (history.state && history.state.demoDash === true) { const s = document.createElement('style'); s.id = '${FIRST_PAINT}'; s.textContent = ${JSON.stringify(DASH_DARK_CSS).replaceAll('<', '\\u003c')}; document.head.append(s); }`;
+const firstPaint = `if ((history.state && history.state.demoDash === true) || new URLSearchParams(location.search).get('flow') === '1') { const s = document.createElement('style'); s.id = '${FIRST_PAINT}'; s.textContent = ${JSON.stringify(DASH_DARK_CSS).replaceAll('<', '\\u003c')}; document.head.append(s); }`;
+export function DashFirstPaint() {
+  return useSyncExternalStore(never, () => false, () => true) ? <script dangerouslySetInnerHTML={{ __html: firstPaint }} /> : null;
+}
 
 // The demo's header and Back / Next on top of the public demo dashboard. The
 // dash layout mounts this for the demo session only, and it draws nothing
@@ -39,8 +43,9 @@ export function DashFlowChrome() {
   useEffect(() => { if (active) markDashFlow(); }, [active, path]);
   useEffect(() => { if (active) router.prefetch(flowHref('turn')); }, [active, router]);
 
-  // From here on the rules are drawn below, or not at all.
-  useEffect(() => { document.getElementById(FIRST_PAINT)?.remove(); }, []);
+  // The first commit is still the server's answer. The next one is the browser's: by then
+  // the rules are drawn below, or never will be, and the first paint's can go.
+  useEffect(() => { if (!fromServer) document.getElementById(FIRST_PAINT)?.remove(); }, [fromServer]);
 
   // The closing screen is loaded with this page, so Next works without a connection too.
   const [closing, setClosing] = useState(false);
@@ -51,7 +56,7 @@ export function DashFlowChrome() {
   // Customize mode moves cards with the arrow keys.
   useFlowKeys(next, back, active && !editing && !closing);
 
-  if (!active) return fromServer ? <script dangerouslySetInnerHTML={{ __html: firstPaint }} /> : null;
+  if (!active) return null;
   if (closing) return <div className={s.over} data-flow-over><YourTurn onBack={() => setClosing(false)} /></div>;
   return (
     <>

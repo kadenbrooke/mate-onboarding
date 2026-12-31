@@ -2,7 +2,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Children, isValidElement, type ReactNode } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,7 +29,7 @@ import { AGENT_COLORS, BRAND_RAMP, SERVICE_RAMP, SOURCE_COLORS } from '@/lib/met
 import * as theme from '@/lib/theme';
 import { ComingSoon } from '@/components/dash/ComingSoon';
 import { CARD, DASH_DARK_CSS, INKS, LABELS, MARKS, SURFACES, TONE } from './dashDark';
-import { DashFlowChrome } from './DashFlowChrome';
+import { DashFirstPaint, DashFlowChrome } from './DashFlowChrome';
 
 beforeEach(() => { sessionStorage.clear(); });
 afterEach(cleanup);
@@ -37,6 +38,8 @@ afterEach(cleanup);
 const kinds = (node: ReactNode): unknown[] => Children.toArray(node).flatMap(n =>
   isValidElement<{ children?: ReactNode }>(n) ? [n.type, ...kinds(n.props.children)] : []);
 const layout = async (sessionId: string) => DashLayout({ children: null, params: Promise.resolve({ sessionId }) });
+
+const PAGE = <><DashFirstPaint /><DashEditingProvider><DashFlowChrome /></DashEditingProvider></>;
 
 describe('where the dark dashboard is', () => {
   const draw = (search: string) => {
@@ -55,7 +58,7 @@ describe('where the dark dashboard is', () => {
       window.history.replaceState(state, '', '/dash/demo');
       document.head.innerHTML = '';
       const served = document.createElement('div');
-      served.innerHTML = renderToString(<DashEditingProvider><DashFlowChrome /></DashEditingProvider>);
+      served.innerHTML = renderToString(PAGE);
       for (const x of served.querySelectorAll('script')) new Function(x.textContent!)();
       return document.head.textContent;
     };
@@ -66,10 +69,39 @@ describe('where the dark dashboard is', () => {
     expect(document.head.textContent).toBe('');
   });
 
+  it('never lets go of the first paint before its own rules are drawn', async () => {
+    window.history.replaceState({ demoDash: true }, '', '/dash/demo');
+    document.head.innerHTML = '';
+    const page = document.body.appendChild(document.createElement('div'));
+    page.innerHTML = renderToString(PAGE);
+    new Function(page.querySelector('script')!.textContent!)();
+    const dark = () => [...document.querySelectorAll('style')].filter(x => x.textContent === DASH_DARK_CSS).length;
+    expect(dark()).toBe(1);
+    // Looked at after every single removal, not only once React is done.
+    const seen: number[] = [];
+    const { remove } = Element.prototype;
+    const { removeChild } = Node.prototype;
+    const spies = [
+      vi.spyOn(Element.prototype, 'remove').mockImplementation(function (this: Element) { remove.call(this); seen.push(dark()); }),
+      vi.spyOn(Node.prototype, 'removeChild').mockImplementation(function <T extends Node>(this: Node, child: T) { removeChild.call(this, child); seen.push(dark()); return child; }),
+    ];
+    const root = await act(async () => hydrateRoot(page, PAGE));
+    spies.forEach(x => x.mockRestore());
+    expect(seen.length).toBeGreaterThan(0);
+    expect(Math.min(...seen)).toBeGreaterThan(0);
+    expect(document.getElementById('demo-first-paint')).toBeNull();
+    expect(dark()).toBe(1);
+    await act(async () => root.unmount());
+    page.remove();
+  });
+
   it('cannot reach a client: their layout never mounts it', async () => {
     expect(kinds(await layout('demo'))).toContain(DashFlowChrome);
+    // Asked before the light frame, which a slow phone can paint on its own.
+    expect(kinds(await layout('demo'))[1]).toBe(DashFirstPaint);
     expect(kinds(await layout(DEMO_SESSION_ID))).toContain(DashFlowChrome);
     expect(kinds(await layout('9b2f4c1e-0000-4000-8000-000000000001'))).not.toContain(DashFlowChrome);
+    expect(kinds(await layout('9b2f4c1e-0000-4000-8000-000000000001'))).not.toContain(DashFirstPaint);
   });
 
   it('is imported by the demo alone', () => {

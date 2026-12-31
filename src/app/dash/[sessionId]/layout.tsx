@@ -12,7 +12,7 @@ import { TopBar } from '@/components/dash/chrome/TopBar';
 import { IconRail } from '@/components/dash/chrome/IconRail';
 import { DashEditingProvider } from '@/lib/dashEditing';
 import { DEMO_SESSION_ID, resolveSessionId } from '@/lib/portal/demo';
-import { DashFlowChrome } from '@/components/demo-flow/DashFlowChrome';
+import { DashFirstPaint, DashFlowChrome } from '@/components/demo-flow/DashFlowChrome';
 import { routeSession } from '@/lib/supabase/tenancy';
 import { practiceCompanyName } from '@/lib/portal/practice';
 
@@ -119,6 +119,8 @@ export default async function DashLayout({ children, params }: DashLayoutProps) 
   } as React.CSSProperties;
 
   return (
+    <>
+    {sessionId === DEMO_SESSION_ID && <DashFirstPaint />}
     <div
       style={{
         // Dash light shell (2026-07 redesign): warm off-white canvas + dark
@@ -206,5 +208,6 @@ export default async function DashLayout({ children, params }: DashLayoutProps) 
         </div>
       </DashEditingProvider>
     </div>
+    </>
   );
 }
