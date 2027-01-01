@@ -16,11 +16,13 @@ export type FakeDb = {
   tables: Record<string, Row[]>;
   writes: FakeWrite[];
   reads: FakeRead[];
+  /** Tables whose reads fail: the database answers with an error, or the request itself rejects. */
+  failing: Record<string, 'error' | 'reject'>;
   client: { from: (table: string) => unknown };
 };
 
 export function createFakeDb(tables: Record<string, Row[]> = {}): FakeDb {
-  const db: FakeDb = { tables, writes: [], reads: [], client: { from: (t: string) => builder(t) } };
+  const db: FakeDb = { tables, writes: [], reads: [], failing: {}, client: { from: (t: string) => builder(t) } };
 
   function builder(table: string) {
     const filters: [string, unknown][] = [];
@@ -46,7 +48,12 @@ export function createFakeDb(tables: Record<string, Row[]> = {}): FakeDb {
       ...notIn.map(([k, vs]): [string, unknown] => [`not-in:${k}`, vs]),
     ] }); };
     const settle = () => {
-      if (op === 'select') { logRead(); return { data: rows(), error: null }; }
+      if (op === 'select') {
+        logRead();
+        if (db.failing[table] === 'reject') throw new Error('fetch failed');
+        if (db.failing[table] === 'error') return { data: null, error: { message: 'down' } };
+        return { data: rows(), error: null };
+      }
       db.writes.push({ table, op, values, filters: [...filters] });
       return { data: null, error: null, count: op === 'delete' ? rows().length : null };
     };
@@ -81,7 +88,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}): FakeDb {
           : { data: null, error: { message: 'not single' } });
       },
       then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-        Promise.resolve(settle()).then(res, rej),
+        new Promise(ok => { ok(settle()); }).then(res, rej),
     };
     return b;
   }

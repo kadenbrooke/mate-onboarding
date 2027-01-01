@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createFakeDb, seedTenants, USERS, TENANT_A, TENANT_B, DEMO, type FakeDb } from '@/test/fakeSupabase';
 
 // The real access gate (assertAssistantAccess -> api-gate -> dash-access) and
@@ -40,6 +40,10 @@ const send = (session_id: string, chat_id: string) =>
   POST(req({ session_id, chat_id, content: 'hi' }) as never);
 
 const writesTo = (table: string) => h.db.writes.filter(w => w.table === table);
+
+// The demo's prompt splits leads at 30 days old, so these tests need a fixed today.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime('2027-01-01T18:00:00Z'); });
+afterEach(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -179,13 +183,25 @@ describe('POST /api/assistant/chat', () => {
     it('names the sample leads on the public demo, from that session only and without a phone number', async () => {
       seed(DEMO);
       h.db.tables.client_lead_scores = [{ lead_id: 'a', score: 60, session_id: DEMO }];
-      h.db.tables.lead_messages = [{ lead_id: 'a', session_id: DEMO, direction: 'inbound' }];
+      h.db.tables.lead_messages = [{ lead_id: 'a', session_id: DEMO, direction: 'inbound', author: 'lead', channel: 'sms' }];
       await send(DEMO, 'chat-x');
       expect(system()).toMatch(/^1\. Sample a, Driveway, Lehi, \$1,200 quote, came in Dec 30, 2026, lead score 60, has texted back$/m);
       expect(system()).not.toContain('5550109');
       for (const table of ['client_lead_scores', 'lead_messages']) {
         expect(h.db.reads.find(r => r.table === table)?.filters).toContainEqual(['session_id', DEMO]);
       }
+    });
+
+    it('does not tell a demo visitor there are no leads when they could not be read', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      seed(DEMO);
+      h.db.failing.client_leads = 'error';
+      const res = await send(DEMO, 'chat-x');
+      // Not ok is what makes the chat say it could not reach the assistant, try again.
+      expect([res.status, await res.json()]).toEqual([502, { error: 'assistant unavailable' }]);
+      expect(portkeyChatStream).not.toHaveBeenCalled();
+      expect(h.db.writes).toEqual([]);
+      logged.mockRestore();
     });
   });
 

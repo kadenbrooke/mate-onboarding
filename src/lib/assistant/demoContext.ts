@@ -11,35 +11,45 @@ import { fetchLiveScores, mergeLiveScores, type LiveScoreQuery } from '@/lib/lea
 // Every ranking is worked out here, from the code the dashboard uses, and handed over as
 // a fact: the model is never left to rank, add up or explain two totals by itself.
 
-type ReplyQuery = {
-  from(table: 'lead_messages'): { select(cols: 'lead_id'): {
-    eq(col: 'session_id', v: string): { eq(col: 'direction', v: 'inbound'): {
-      in(col: 'lead_id', ids: string[]): PromiseLike<{ data: { lead_id: string }[] | null }>;
-    } };
-  } };
+type Replies = PromiseLike<{ data: { lead_id: string }[] | null; error: { message: string; code?: string } | null }> & {
+  eq(col: 'session_id' | 'direction' | 'author' | 'channel', v: string): Replies;
+  in(col: 'lead_id', ids: string[]): Replies;
 };
+type ReplyQuery = { from(table: 'lead_messages'): { select(cols: 'lead_id'): Replies } };
 export type DemoLeads = {
   /** Open leads in the order the Pipeline page opens with: the last 30 days, best score first. */
   callOrder: Lead[];
   /** Open leads behind that page's "Show more", newest first. */
   older: Lead[];
-  /** Ids of open leads that have texted back. */
-  replied: Set<string>;
+  /** false when the scores could not be read: callOrder is then newest first and ranks nobody. */
+  scored: boolean;
+  /** Ids of open leads that have texted back. null when that could not be read. */
+  replied: Set<string> | null;
 };
+
+/** Open leads that sent a text themselves: not a call note, not a system row. */
+async function fetchReplied(supabase: ReplyQuery, sessionId: string, ids: string[]): Promise<Set<string> | null> {
+  const { data, error } = await supabase.from('lead_messages').select('lead_id').eq('session_id', sessionId)
+    .eq('direction', 'inbound').eq('author', 'lead').eq('channel', 'sms').in('lead_id', ids);
+  if (error || !data) {
+    console.error('[assistant] lead_messages read failed:', error?.code ?? '', error?.message ?? 'no data');
+    return null;
+  }
+  return new Set(data.map(r => r.lead_id));
+}
+const failed = (what: string) => (e: unknown) => { console.error(`[assistant] ${what} read failed:`, e); return null; };
 
 export async function loadDemoLeads(supabase: LiveScoreQuery & ReplyQuery, sessionId: string, leads: Lead[]): Promise<DemoLeads> {
   // Newest first, as the Pipeline page reads them: that is how it breaks a tie.
   const open = leads.filter(l => l.status === 'open').sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   const ids = open.map(l => l.id);
   const [scores, replies] = await Promise.all([
-    fetchLiveScores(supabase, sessionId, ids),
-    supabase.from('lead_messages').select('lead_id').eq('session_id', sessionId).eq('direction', 'inbound').in('lead_id', ids),
+    fetchLiveScores(supabase, sessionId, ids).catch(failed('client_lead_scores')),
+    fetchReplied(supabase, sessionId, ids).catch(failed('lead_messages')),
   ]);
-  const { recent, older } = partitionByRecency(mergeLiveScores(open, scores));
-  return {
-    callOrder: applySort(recent, [{ key: 'score', dir: 'desc' }]), older,
-    replied: new Set((replies.data ?? []).map(r => r.lead_id)),
-  };
+  const live = scores ?? { status: 'error' as const };
+  const { recent, older } = partitionByRecency(mergeLiveScores(open, live));
+  return { callOrder: applySort(recent, [{ key: 'score', dir: 'desc' }]), older, scored: live.status !== 'error', replied: replies };
 }
 
 const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
@@ -47,7 +57,7 @@ const day = (at: string | Date) => new Date(at).toLocaleDateString('en-US', { mo
 const sourceName = (source: string) => SOURCE_LABELS[source] ?? source.replaceAll('_', ' ');
 
 export function buildDemoContext(
-  leads: Lead[], businessName: string | null, revenueRows: SourceRevenueRow[] | null, { callOrder, older, replied }: DemoLeads, now = new Date(),
+  leads: Lead[], businessName: string | null, revenueRows: SourceRevenueRow[] | null, { callOrder, older, scored, replied }: DemoLeads, now = new Date(),
 ): string {
   const totals = pipelineTotals(leads);
   const { avgReplySeconds } = speedStats(leads);
@@ -55,16 +65,20 @@ export function buildDemoContext(
   const open = [...callOrder, ...older];
   const line = (l: Lead) => [
     l.name ?? 'Unknown', l.service, l.city, l.quote_cents != null && `${dollars(l.quote_cents)} quote`, `came in ${day(l.created_at)}`,
-    l.score != null && `lead score ${l.score}`, replied.has(l.id) && 'has texted back',
+    l.score != null && `lead score ${l.score}`, replied?.has(l.id) && 'has texted back',
   ].filter(Boolean).join(', ');
 
   const first = callOrder[0];
-  const oldest = open.reduce<Lead | null>((a, l) => (!a || l.created_at < a.created_at ? l : a), null);
+  const at = (l: Lead) => Date.parse(l.created_at);
+  const oldest = open.reduce<Lead | null>((a, l) => (!a || at(l) < at(a) ? l : a), null);
   const biggest = open.reduce<Lead | null>((a, l) => ((l.quote_cents ?? 0) > (a?.quote_cents ?? 0) ? l : a), null);
+  // A lead behind "Show more" can score as high as the first one, so say who it is the highest of.
+  const highestOf = older.every(l => (l.score ?? -1) < (first?.score ?? -1)) ? 'the open leads' : 'the open leads from the last 30 days';
+  const shared = first?.score != null && callOrder[1]?.score === first.score;
   const whyFirst = first && [
-    first.score != null && `the highest lead score of the open leads (${first.score})`,
-    callOrder.every(l => l.created_at <= first.created_at) && 'the newest open lead',
-    replied.has(first.id) && 'has already texted back',
+    first.score != null && `the highest lead score of ${highestOf} (${first.score})${shared ? ', and the newest of those who share it' : ''}`,
+    open.every(l => at(l) <= at(first)) && 'the newest open lead',
+    replied?.has(first.id) && 'has already texted back',
   ].filter(Boolean).join(', ');
 
   const bySource = (revenueRows ? summarizeReturn(revenueRows).rows : [])
@@ -79,7 +93,8 @@ export function buildDemoContext(
     `How to answer:`,
     `- Give the answer in the first sentence, then at most three more short sentences, or a short numbered list. Plain text only: no asterisks, bold or headings.`,
     `- The facts below are the same numbers the owner sees on the dashboard. State them as they are and stop once the question is answered: no remarks about what you can or cannot see.`,
-    `- Whenever you say who to call, use the call order below, starting with number 1.`,
+    scored ? `- Whenever you say who to call, use the call order below, starting with number 1.`
+      : `- The lead scores could not be read just now, so there is no call order. If asked who to call, say so in one plain sentence and suggest asking again in a moment. Do not pick or rank a lead yourself.`,
     `- If the answer is not below, say in one plain sentence that you don't have it, then give the closest number you do have. Never guess a number, and do not compare with other companies: there is nothing about them here.`,
     `- If the owner says you got something wrong, check it against the facts. If you did, say so plainly and give the right answer. If not, say politely what the dashboard shows.`,
     ``,
@@ -97,10 +112,11 @@ export function buildDemoContext(
       ...(worst && topCash ? [`- Lowest win rate, so the weakest source: ${sourceName(worst.source)} (${worst.winRate}%). Most cash collected: ${sourceName(topCash.source)} (${dollars(topCash.collected_cents)}).`] : []),
       ``,
     ] : []),
-    ...(first ? [
-      `Call order, the open leads from the last 30 days as the Pipeline page lists them (everyone who has texted back is marked):`,
+    ...(first && !scored ? [`Open leads from the last 30 days, newest first:`, ...callOrder.map(l => `- ${line(l)}`)] : []),
+    ...(first && scored ? [
+      `Call order, the open leads from the last 30 days as the Pipeline page lists them${replied ? ' (everyone who has texted back is marked)' : ''}:`,
       ...callOrder.map((l, i) => `${i + 1}. ${line(l)}`),
-      `- Why ${first.name ?? 'the first one'} is first: ${whyFirst || 'the newest open lead'}. The lead score goes up when a lead is new, has texted back, is close by and has a bigger quote.`,
+      `- Why ${first.name ?? 'the first one'} is first: ${whyFirst}. The lead score goes up when a lead is new, has texted back, is close by and has a bigger quote.`,
     ] : []),
     ...(older.length ? [`Open leads older than 30 days (under Show more on the Pipeline page), newest first:`, ...older.map(l => `- ${line(l)}`)] : []),
     ...(oldest ? [`- Oldest open lead, and the answer to which lead is the oldest: ${line(oldest)}.`] : []),

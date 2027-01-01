@@ -43,7 +43,7 @@ function useRoomLeft(on: boolean) {
     seen?.observe(document.body);
     return () => { window.removeEventListener('resize', measure); seen?.disconnect(); };
   }, [on]);
-  return { box, height };
+  return { box, height: on ? height : null }; // a height measured on the demo never outlives it
 }
 
 export function AssistantView({ sessionId }: { sessionId: string }) {

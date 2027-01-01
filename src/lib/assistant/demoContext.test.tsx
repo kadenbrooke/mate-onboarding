@@ -26,11 +26,13 @@ const row = (source: string, n: number, won: number, collected_cents: number) =>
 });
 const rows = [row('meta', 30, 15, 634_900), row('call', 58, 25, 1_836_400), row('revived', 9, 9, 222_400)];
 
-const prompt = async () => {
+const text = (lead_id: string, o = {}) => ({ lead_id, session_id: DEMO, direction: 'inbound', author: 'lead', channel: 'sms', ...o });
+const prompt = async (o: { scores?: Record<string, number>; messages?: object[]; failing?: Record<string, 'error' | 'reject'> } = {}) => {
   const db = createFakeDb({
-    client_lead_scores: Object.entries(scores).map(([lead_id, score]) => ({ lead_id, score, session_id: DEMO })),
-    lead_messages: [{ lead_id: 'Top T.', session_id: DEMO, direction: 'inbound' }, { lead_id: 'Low L.', session_id: DEMO, direction: 'outbound' }],
+    client_lead_scores: Object.entries(o.scores ?? scores).map(([lead_id, score]) => ({ lead_id, score, session_id: DEMO })),
+    lead_messages: (o.messages ?? [text('Top T.'), text('Low L.', { direction: 'outbound', author: 'agent' })]) as Record<string, unknown>[],
   });
+  Object.assign(db.failing, o.failing);
   return buildDemoContext(leads, 'Sample Pest', rows, await loadDemoLeads(db.client as unknown as Parameters<typeof loadDemoLeads>[0], DEMO, leads));
 };
 const listed = (text: string) => [...text.matchAll(/^\d+\. ([^,]+),/gm)].map(m => m[1]);
@@ -49,7 +51,38 @@ describe('the public demo\'s assistant prompt', () => {
   });
 
   it('gives a true reason for the first one', async () => {
-    expect(await prompt()).toContain('Why Top T. is first: the highest lead score of the open leads (56), the newest open lead, has already texted back.');
+    // Old O., behind Show more, scores 58.
+    expect(await prompt()).toContain('Why Top T. is first: the highest lead score of the open leads from the last 30 days (56), the newest open lead, has already texted back.');
+    expect(await prompt({ scores: { ...scores, 'Old O.': 20 } })).toContain('Why Top T. is first: the highest lead score of the open leads (56), the newest');
+    const older = await prompt({ scores: { ...scores, 'Top T.': 10 } });
+    expect(older).toContain('Why Tie B is first: the highest lead score of the open leads from the last 30 days (37), and the newest of those who share it. The lead score');
+  });
+
+  it('counts a lead as having texted back only for its own texts', async () => {
+    const marked = await prompt({ messages: [text('Tie A'), text('Top T.', { channel: 'call_note' }), text('Tie B', { channel: 'system' }), text('Low L.', { author: 'system' }), text('Old O.', { author: 'human' })] });
+    expect([...marked.matchAll(/^\S+ ([^,\n]+),.*has texted back$/gm)].map(m => m[1])).toEqual(['Tie A']);
+    expect(marked).not.toContain('already texted back');
+  });
+
+  describe('when a read fails', () => {
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it.each(['error', 'reject'] as const)('says nothing about who texted back if that is not known (%s)', async how => {
+      const out = await prompt({ failing: { lead_messages: how } });
+      expect(out).not.toMatch(/has texted back( is marked|$)|already texted back/m);
+      expect(listed(out)).toEqual(['Top T.', 'Tie B', 'Tie A', 'Low L.']);
+      expect(out).toContain('Why Top T. is first: the highest lead score of the open leads from the last 30 days (56), the newest open lead. The');
+    });
+
+    it.each(['error', 'reject'] as const)('ranks nobody if the scores are not known (%s)', async how => {
+      const out = await prompt({ failing: { client_lead_scores: how } });
+      expect(listed(out)).toEqual([]);
+      expect(out).not.toMatch(/is first|lead score \d|use the call order|Pipeline page lists them/);
+      expect(out).toContain('there is no call order');
+      expect(out).toMatch(/^- Top T\., Spider, Orem, \$200 quote, came in Dec 31, 2026, has texted back$/m);
+      expect(out).toContain('Revenue won so far: $500');
+    });
   });
 
   it('works out the oldest and the biggest over every open lead, the ones under Show more included', async () => {
@@ -72,7 +105,7 @@ describe('the public demo\'s assistant prompt', () => {
   });
 
   it('says the leads not won are mostly undecided only while that is so', () => {
-    const none = { callOrder: [], older: [], replied: new Set<string>() };
+    const none = { callOrder: [], older: [], scored: true, replied: new Set<string>() };
     expect(buildDemoContext(leads, null, rows, none)).toContain('mostly undecided, not lost');
     expect(buildDemoContext(leads, null, [{ ...rows[0], lost: 9 }], none)).not.toContain('undecided');
   });
@@ -80,7 +113,7 @@ describe('the public demo\'s assistant prompt', () => {
   it('carries no phone number', async () => { expect(await prompt()).not.toMatch(/555\d{4}/); });
 
   it('still answers without a score, a source or a lead', () => {
-    const none = { callOrder: [], older: [], replied: new Set<string>() };
+    const none = { callOrder: [], older: [], scored: true, replied: new Set<string>() };
     expect(buildDemoContext([], null, null, none)).not.toMatch(/undefined|null|NaN/);
   });
 });

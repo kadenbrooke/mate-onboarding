@@ -24,6 +24,15 @@ describe('the height of the chat', () => {
     const style = await box(id);
     expect([style.height, style.minHeight]).toEqual(['calc(100vh - 160px)', '420px']);
   });
+
+  it('does not keep the demo\'s height when the same view moves on to another session', async () => {
+    const view = (id: string) => <div className="dash-shell" style={{ paddingBottom: 192 }}><AssistantView sessionId={id} /></div>;
+    const { rerender } = render(view(DEMO_SESSION_ID));
+    await screen.findByText('How are my leads doing?');
+    rerender(view('s1'));
+    const { height, minHeight } = (document.querySelector('.dash-shell')!.firstElementChild as HTMLElement).style;
+    expect([height, minHeight]).toEqual(['calc(100vh - 160px)', '420px']);
+  });
 });
 
 describe('the suggested questions', () => {

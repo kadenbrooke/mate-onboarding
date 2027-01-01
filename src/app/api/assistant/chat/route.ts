@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'chat not found' }, { status: 404 });
   }
 
-  const [{ data: session }, { data: leadsData }, { data: history }, revenueRows] = await Promise.all([
+  const [{ data: session }, { data: leadsData, error: leadsError }, { data: history }, revenueRows] = await Promise.all([
     supabase.from('onboarding_sessions').select('collected').eq('id', session_id).maybeSingle(),
     // is_test excluded: the assistant answers questions about the client's book of
     // business, so reseller/founder demo leads must not show up in its context
@@ -49,6 +49,13 @@ export async function POST(request: NextRequest) {
     // Return by lead source over the whole book (migration 0021 view).
     fetchRevenueBySource(supabase as unknown as RevenueQuery, session_id),
   ]);
+
+  // On the public demo an unread book must not be described as an empty one. Said before
+  // anything is saved, so asking again starts clean.
+  if (isDemoSessionId(session_id) && (leadsError || !leadsData)) {
+    console.error('[assistant] client_leads read failed:', leadsError?.code ?? '', leadsError?.message ?? 'no data');
+    return NextResponse.json({ error: 'assistant unavailable' }, { status: 502 });
+  }
 
   let businessName: string | null = null;
   const collected = session?.collected as Record<string, unknown> | undefined;
