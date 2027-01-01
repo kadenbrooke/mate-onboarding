@@ -120,7 +120,10 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false, r
   // Cells are square in EVERY mode (round-4: as tall as they are wide, full
   // stop). Wide slots scale the day number + dots up so ~140px desktop cells
   // don't look empty; the section simply gets tall, which is accepted.
-  const cellShape: React.CSSProperties = { aspectRatio: '1 / 1' };
+  const cellShape: React.CSSProperties = { aspectRatio: '1 / 1', ...(rolling && { minWidth: 0 }) };
+  // A 1fr column never gets narrower than what is in it, which on a phone pushes Sunday
+  // off the screen. The demo's columns may shrink to fit.
+  const columns = rolling ? 'repeat(7, minmax(0, 1fr))' : 'repeat(7, 1fr)';
   const dayNumSize = wide ? 14 : 9;
   const headerSize = wide ? 11 : 9;
   const dotSize = wide ? 15 : 10;
@@ -131,7 +134,7 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false, r
     <Card label={showLabel ? `${grid.monthLabel} BOOKED APPOINTMENTS` : undefined} themeKey="calendar" right={rightSlot}>
       {/* Mo-Su header row */}
       <div style={{
-        display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: cellGap, marginTop: 10, marginBottom: 4,
+        display: 'grid', gridTemplateColumns: columns, gap: cellGap, marginTop: 10, marginBottom: 4,
       }}>
         {DAY_HEADERS.map(h => (
           <div key={h} style={{ fontSize: headerSize, color: CARD_FAINT, textAlign: 'center', fontFamily: FONT_BODY }}>
@@ -142,7 +145,7 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false, r
 
       {/* Calendar grid */}
       <div style={{ position: 'relative' }} ref={wrapRef}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: cellGap }}>
+        <div style={{ display: 'grid', gridTemplateColumns: columns, gap: cellGap }}>
           {grid.weeks.flat().map((cell, idx) => {
             if (!cell) {
               return <div key={`empty-${idx}`} style={{

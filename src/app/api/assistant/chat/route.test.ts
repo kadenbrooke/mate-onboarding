@@ -156,6 +156,35 @@ describe('POST /api/assistant/chat', () => {
     ] }));
   });
 
+  describe('"Who should I call first?"', () => {
+    const OTHER_DEMO = 'eeeeeeee-0000-4000-8000-000000000005';
+    const seed = (session_id: string) => {
+      h.db.tables.client_leads = [['cool', 'Sample Cool', 'open', 20], ['hot', 'Sample Hot', 'open', 60], ['done', 'Sample Done', 'serviced', 90]].map(([id, name, status]) => ({
+        id, name, status, session_id, is_test: false, source: 'text', service: 'Spider', city: 'Lehi', quote_cents: 31900, phone: '+18015550009', created_at: '2027-01-01T01:00:00Z',
+      }));
+      h.db.tables.client_lead_scores = [['cool', 20], ['hot', 60], ['done', 90]].map(([lead_id, score]) => ({ lead_id, score, session_id }));
+    };
+    const system = () => (vi.mocked(portkeyChatStream).mock.calls[0] as unknown as [{ system: string }])[0].system;
+
+    it('the demo can name its open sample leads, hottest first, without a phone number', async () => {
+      seed(DEMO);
+      await send(DEMO, 'chat-demo');
+      expect(system()).toContain('call first, hottest first: 1. Sample Hot, Spider, Lehi, $319 quote, came in Dec 31 (text); 2. Sample Cool,');
+      expect(system()).not.toMatch(/Sample Done|5550009/);
+    });
+
+    it.each([['a real client', TENANT_A, 'chat-a'], ['any other demo session', OTHER_DEMO, 'chat-other']])('%s still sends totals only, and no name', async (_who, id, chat) => {
+      h.user = USERS.memberA;
+      h.db.tables.onboarding_sessions.push({ id: OTHER_DEMO, is_demo: true });
+      h.db.tables.assistant_chats.push({ id: 'chat-other', session_id: OTHER_DEMO });
+      seed(id);
+      await send(id, chat);
+      expect(system()).toContain('3 total leads');
+      expect(system()).not.toMatch(/Sample|call first/);
+      expect(h.db.reads.some(r => r.table === 'client_lead_scores')).toBe(false);
+    });
+  });
+
   // The Gemini key is picked from sessionId (lib/demo/geminiKey). TENANT_A is
   // J&C's session id, which is mapped to its own key.
   describe('Gemini key tenant', () => {

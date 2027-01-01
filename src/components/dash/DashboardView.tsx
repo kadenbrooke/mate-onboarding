@@ -135,6 +135,9 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   const series = heroSeries(leads, data.events, { minutesPerAction: 5 });
   // What only the one public demo shows differently. `isDemo` covers any is_demo session.
   const isPublicDemo = isDemo && isDemoSessionId(session.id);
+  // The demo's figures carry the UTC day, which on a Utah evening is already tomorrow.
+  const byUtahDay = <T extends { date_pulled: string | null }>(x: T | null) => (isPublicDemo && x?.date_pulled ? { ...x, date_pulled: [x.date_pulled, new Date().toLocaleDateString('en-CA', { timeZone: 'America/Denver' })].sort()[0] } : x);
+  const ads = byUtahDay(data.ads), money = byUtahDay(data.money);
   const overview = monthOverview(leads, data.events, undefined, isPublicDemo ? DEMO_WINDOW_DAYS : undefined);
   // The demo's banner says "Last 30 days", so its reviews are counted over them too.
   // The demo loads its whole last 30 days of activity for the Agent activity card; the strip keeps to 50.
@@ -168,10 +171,10 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   const reputationZone = <ReputationZone reputation={data.reputation} reviews={data.reviews} />;
 
   // Ad Performance zone (Meta spend + cost-per-lead)
-  const adPerformanceZone = <AdPerformanceZone ads={data.ads} />;
+  const adPerformanceZone = <AdPerformanceZone ads={ads} />;
 
   // Money zone (QuickBooks revenue, collections, receivables)
-  const moneyZone = <MoneyZone money={data.money} namePeriod={isPublicDemo} />;
+  const moneyZone = <MoneyZone money={money} namePeriod={isPublicDemo} />;
 
   // Setup completion checklist: counts connected gated zones. Replaces the
   // former placeholder stub.
@@ -249,7 +252,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       <SectionCard title="Reputation" locked={lockFor('zone-reputation')}><ReputationZone reputation={data.reputation} reviews={data.reviews} showLabel={false} /></SectionCard>
     ) },
     { id: 'zone-ads', x: 0, y: 3, w: 6, node: (
-      <SectionCard title="Ad performance" locked={lockFor('zone-ads')}><AdPerformanceZone ads={data.ads} showLabel={false} /></SectionCard>
+      <SectionCard title="Ad performance" locked={lockFor('zone-ads')}><AdPerformanceZone ads={ads} showLabel={false} /></SectionCard>
     ) },
     { id: 'zone-operations', x: 6, y: 5, w: 6, node: (
       <SectionCard title="Operations" locked={lockFor('zone-operations')}>
@@ -261,7 +264,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       </SectionCard>
     ) },
     { id: 'zone-money', x: 0, y: 4, w: 6, node: (
-      <SectionCard title="Revenue" locked={lockFor('zone-money')}><MoneyZone money={data.money} showLabel={false} namePeriod={isPublicDemo} /></SectionCard>
+      <SectionCard title="Revenue" locked={lockFor('zone-money')}><MoneyZone money={money} showLabel={false} namePeriod={isPublicDemo} /></SectionCard>
     ) },
     // Setup checklist: always visible (never gated -- it is the thing that tells
     // the client what to unlock). Full-width row at the bottom of the grid. Its
