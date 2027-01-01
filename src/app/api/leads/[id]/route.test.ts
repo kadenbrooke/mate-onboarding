@@ -19,6 +19,7 @@ const verdict = vi.fn((_sessionId: string) => Promise.resolve({ ok: true, access
 vi.mock('@/lib/portal/api-gate', () => ({ checkDashApiAccess: (id: string) => verdict(id) }));
 
 import { DELETE } from './route';
+import { DEMO_SESSION_ID } from '@/lib/portal/demo';
 
 const params = Promise.resolve({ id: 'lead-1' });
 const req = (qs: string) => new Request(`http://x/api/leads/lead-1${qs}`, { method: 'DELETE' });
@@ -42,6 +43,12 @@ describe('DELETE /api/leads/[id]', () => {
     const res = await DELETE(req('?session_id=s1') as never, { params });
     expect(res.status).toBe(403);
     // Authorization is checked BEFORE any destructive call is made.
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it.each([DEMO_SESSION_ID, DEMO_SESSION_ID.toUpperCase()])('never deletes a lead of the public demo (%s)', async id => {
+    verdict.mockResolvedValue({ ok: true, access: 'demo' } as never);
+    expect((await DELETE(req(`?session_id=${id}`) as never, { params })).status).toBe(403);
     expect(deleteMock).not.toHaveBeenCalled();
   });
 

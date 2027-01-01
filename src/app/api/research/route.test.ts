@@ -15,7 +15,10 @@ vi.mock('node:dns/promises', () => {
   const shape = { lookup: (...a: unknown[]) => h.lookup(...a) };
   return { ...shape, default: shape };
 });
-vi.mock('@/lib/portal/onboarding-gate', () => ({ checkOnboardingAccess: (_req: Request, id: string) => h.gate(id) }));
+vi.mock('@/lib/portal/onboarding-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/portal/onboarding-gate')>()),
+  checkOnboardingAccess: (_req: Request, id: string) => h.gate(id),
+}));
 vi.mock('@/lib/research/website', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/research/website')>()),
   resolveBrandColors: async (b: unknown) => b,
@@ -41,6 +44,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { POST } from './route';
+import { DEMO_SESSION_ID } from '@/lib/portal/demo';
 
 const OWN = 'aaaaaaaa-0000-4000-8000-000000000001';
 const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -123,6 +127,14 @@ describe('POST /api/research: anonymous per-IP limit', () => {
 });
 
 describe('POST /api/research: session authorization', () => {
+  it.each([DEMO_SESSION_ID, DEMO_SESSION_ID.toUpperCase()])('refuses the public demo (%s): no scrape, nothing saved', async id => {
+    h.gate.mockResolvedValue({ ok: true, access: 'demo' });
+    expect((await send({ url: 'fake.example', sessionId: id })).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.extract).not.toHaveBeenCalled();
+    expect(h.writes).toEqual([]);
+  });
+
   it("refuses to save into another tenant's session, before scraping", async () => {
     h.gate.mockResolvedValue({ ok: false, status: 403, error: 'Not your dashboard.' });
     const res = await send({ url: 'fake.example', sessionId: OTHER });

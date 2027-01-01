@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createFakeDb, seedTenants, USERS, TENANT_A, TENANT_B, type FakeDb } from '@/test/fakeSupabase';
+import { createFakeDb, seedTenants, USERS, TENANT_A, TENANT_B, DEMO, type FakeDb } from '@/test/fakeSupabase';
 
 const h = vi.hoisted(() => ({
   db: null as unknown as FakeDb,
@@ -15,6 +15,8 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 import { PATCH } from './route';
+
+const OTHER_DEMO = 'eeeeeeee-0000-4000-8000-000000000005';
 
 const req = (b: unknown) => new Request('http://x', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
 const call = (leadId: string, body: unknown) => PATCH(req(body) as never, { params: Promise.resolve({ id: leadId }) });
@@ -53,6 +55,23 @@ describe('PATCH /api/leads/[id]/handler', () => {
   it('404s when the body session_id does not match the lead', async () => {
     expect((await call('lead-a', { handler: 'agent', session_id: TENANT_B })).status).toBe(404);
     expect(h.db.writes).toEqual([]);
+  });
+
+  it('saves nothing on the public demo, signed in or not', async () => {
+    for (const user of [null, USERS.internal]) {
+      h.user = user;
+      expect((await call('lead-demo', { handler: 'human', session_id: DEMO })).status).toBe(403);
+      expect((await call('lead-demo', { handler: 'human' })).status).toBe(403);
+    }
+    expect(h.db.writes).toEqual([]);
+  });
+
+  it('leaves any other demo session as it was', async () => {
+    h.user = null;
+    h.db.tables.onboarding_sessions.push({ id: OTHER_DEMO, is_demo: true });
+    h.db.tables.client_leads.push({ id: 'lead-other-demo', session_id: OTHER_DEMO });
+    expect((await call('lead-other-demo', { handler: 'human' })).status).toBe(200);
+    expect(h.db.writes).toHaveLength(1);
   });
 
   it('allows an internal user', async () => {
