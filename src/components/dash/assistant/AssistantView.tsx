@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   PaperPlaneRight, Plus, Copy, Check, Stop, Sparkle,
 } from '@phosphor-icons/react';
@@ -23,7 +23,32 @@ const SUGGESTIONS = [
 // On the public demo every suggestion has to get a real answer, so that one asks for the total.
 const DEMO_SUGGESTIONS = SUGGESTIONS.map(s => (s === 'How much revenue did I win this month?' ? 'How much revenue have I won so far?' : s));
 
+/** What is left of the screen between the top of the chat and the bars under it, so the
+ *  typing box is in view without scrolling. Public demo only: its bars are taller than the
+ *  fixed 160px the chat allows for. null until measured, and for everyone else. */
+function useRoomLeft(on: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const shell = box.current?.closest('.dash-shell');
+    if (!on || !shell) return;
+    const measure = () => {
+      const above = box.current!.getBoundingClientRect().top + window.scrollY;
+      setHeight(`calc(100dvh - ${Math.ceil(above + parseFloat(getComputedStyle(shell).paddingBottom))}px)`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    // The demo's header and the fonts arrive a moment later and push the chat down.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    seen?.observe(document.body);
+    return () => { window.removeEventListener('resize', measure); seen?.disconnect(); };
+  }, [on]);
+  return { box, height };
+}
+
 export function AssistantView({ sessionId }: { sessionId: string }) {
+  const isPublicDemo = isDemoSessionId(sessionId);
+  const { box, height } = useRoomLeft(isPublicDemo);
   const [chats, setChats] = useState<ChatMeta[]>([]);
   const [chatId, setChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -131,7 +156,7 @@ export function AssistantView({ sessionId }: { sessionId: string }) {
   const empty = messages.length === 0;
 
   return (
-    <div style={{ display: 'flex', gap: 16, height: 'calc(100vh - 160px)', minHeight: 420 }}>
+    <div ref={box} style={{ display: 'flex', gap: 16, height: height ?? 'calc(100vh - 160px)', minHeight: height ? 240 : 420 }}>
       <aside className="assistant-rail" style={{
         width: 220, flexShrink: 0, background: BG_CARD, borderRadius: 16,
         boxShadow: CARD_SHADOW, padding: 10, display: 'flex', flexDirection: 'column', gap: 6,
@@ -179,7 +204,7 @@ export function AssistantView({ sessionId }: { sessionId: string }) {
                 Your assistant can see your live leads, revenue, and response times.
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
-                {(isDemoSessionId(sessionId) ? DEMO_SUGGESTIONS : SUGGESTIONS).map(s => (
+                {(isPublicDemo ? DEMO_SUGGESTIONS : SUGGESTIONS).map(s => (
                   <button key={s} type="button" onClick={() => send(s)} style={{
                     border: `1px solid ${BORDER_SOFT}`, background: 'transparent', borderRadius: 12,
                     padding: '12px 14px', cursor: 'pointer', color: TEXT_DARK, fontFamily: FONT_BODY,

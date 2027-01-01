@@ -404,6 +404,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
               items={mobileStacks[view]}
               editing={editing}
               onDone={() => setEditing(false)}
+              fit={isPublicDemo}
             />
           </>
         )}
