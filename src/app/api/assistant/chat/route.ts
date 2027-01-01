@@ -2,10 +2,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { refuseIfWritesDisabled } from '@/lib/supabase/write-gate';
 import { assertAssistantAccess } from '@/lib/assistant/access';
-import { buildAssistantContext } from '@/lib/assistant/context';
+import { buildAssistantContext, demoCallFirst } from '@/lib/assistant/context';
 import { fetchRevenueBySource, type RevenueQuery } from '@/lib/metrics/revenue';
 import { portkeyChatStream, type ChatMessage } from '@/lib/demo/portkey';
 import type { Lead } from '@/lib/metrics/leads';
+import type { LiveScoreQuery } from '@/lib/leads/liveScores';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -53,7 +54,9 @@ export async function POST(request: NextRequest) {
   const company = collected?.company as { name?: string } | undefined;
   if (company?.name) businessName = company.name;
 
-  const system = buildAssistantContext((leadsData ?? []) as Lead[], businessName, revenueRows);
+  const leads = (leadsData ?? []) as Lead[];
+  const callFirst = await demoCallFirst(supabase as unknown as LiveScoreQuery, session_id, leads);
+  const system = buildAssistantContext(leads, businessName, revenueRows, callFirst);
   const priorMsgs: ChatMessage[] = (history ?? []).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
   const messages: ChatMessage[] = [...priorMsgs, { role: 'user', content: content.trim() }];
 

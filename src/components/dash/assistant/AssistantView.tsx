@@ -7,6 +7,7 @@ import {
   BG_CARD, BG_PAGE, BORDER_SOFT, TEXT_DARK, TEXT_MUTED, FONT_BODY, CARD_SHADOW, brandVar,
   MQ_DASH_MOBILE,
 } from '@/lib/theme';
+import { isDemoSessionId } from '@/lib/portal/demo';
 
 type Role = 'user' | 'assistant';
 interface Msg { id: string; role: Role; content: string }
@@ -18,6 +19,9 @@ const SUGGESTIONS = [
   'How much revenue did I win this month?',
   "What's my response time?",
 ];
+// The assistant knows the total won, the Recovered card's number, but nothing by month.
+// On the public demo every suggestion has to get a real answer, so that one asks for the total.
+const DEMO_SUGGESTIONS = SUGGESTIONS.map(s => (s === 'How much revenue did I win this month?' ? 'How much revenue have I won so far?' : s));
 
 export function AssistantView({ sessionId }: { sessionId: string }) {
   const [chats, setChats] = useState<ChatMeta[]>([]);
@@ -175,7 +179,7 @@ export function AssistantView({ sessionId }: { sessionId: string }) {
                 Your assistant can see your live leads, revenue, and response times.
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
-                {SUGGESTIONS.map(s => (
+                {(isDemoSessionId(sessionId) ? DEMO_SUGGESTIONS : SUGGESTIONS).map(s => (
                   <button key={s} type="button" onClick={() => send(s)} style={{
                     border: `1px solid ${BORDER_SOFT}`, background: 'transparent', borderRadius: 12,
                     padding: '12px 14px', cursor: 'pointer', color: TEXT_DARK, fontFamily: FONT_BODY,

@@ -1,15 +1,32 @@
 import type { Lead } from '@/lib/metrics/leads';
-import { pipelineTotals, sourceBreakdown } from '@/lib/metrics/leads';
+import { pipelineTotals, scoreStats, sourceBreakdown } from '@/lib/metrics/leads';
 import { summarizeReturn, type SourceRevenueRow } from '@/lib/metrics/revenue';
 import { SOURCE_LABELS } from '@/lib/metrics/colors';
+import { isDemoSessionId } from '@/lib/portal/demo';
+import { fetchLiveScores, mergeLiveScores, type LiveScoreQuery } from '@/lib/leads/liveScores';
 
 const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString()}`;
+
+/** The public demo's open leads to call first, in the Pipeline page's order. Sample
+ *  people, so they can be named. Empty for everyone else: a real client's prompt has
+ *  totals only, never a person. */
+export async function demoCallFirst(supabase: LiveScoreQuery, sessionId: string, leads: Lead[]): Promise<Lead[]> {
+  if (!isDemoSessionId(sessionId)) return [];
+  const open = leads.filter(l => l.status === 'open');
+  return scoreStats(mergeLiveScores(open, await fetchLiveScores(supabase, sessionId, open.map(l => l.id)))).hot;
+}
+
+const callLine = (l: Lead) => [
+  l.name ?? 'Unknown', l.service, l.city, l.quote_cents != null && `${dollars(l.quote_cents)} quote`,
+  `came in ${new Date(l.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Denver' })} (${(SOURCE_LABELS[l.source] ?? l.source).toLowerCase()})`,
+].filter(Boolean).join(', ');
 
 /** Build the system prompt for the client assistant: identity + a compact,
  *  factual snapshot of THIS session's live lead data. Kept short so it fits
  *  cheaply in every turn. Pure — unit tested. */
 export function buildAssistantContext(
   leads: Lead[], businessName: string | null, revenueRows: SourceRevenueRow[] | null = null,
+  callFirst: Lead[] = [],
 ): string {
   const name = businessName?.trim() || 'your business';
   const totals = pipelineTotals(leads);
@@ -46,6 +63,7 @@ export function buildAssistantContext(
     `- Revenue from serviced jobs: ${dollars(totals.cents.serviced)}. Still in the pipeline: ${dollars(totals.cents.open + totals.cents.booked + totals.cents.quoted)}.`,
     `- Lead sources: ${sources}.`,
     ...(returnLine ? [returnLine] : []),
+    ...(callFirst.length ? [`- Open leads to call first, hottest first: ${callFirst.map((l, i) => `${i + 1}. ${callLine(l)}`).join('; ')}.`] : []),
     avgReply != null ? `- Average first-reply time: ${avgReply} seconds.` : `- First-reply time: not enough data yet.`,
   ];
   return lines.join('\n');

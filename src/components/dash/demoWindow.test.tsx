@@ -8,6 +8,8 @@ import { trailingBuckets, type Lead } from '@/lib/metrics/leads';
 import { recoveredDailySeries } from '@/lib/metrics/recovered';
 import type { MoneyTotals } from '@/lib/metrics/money';
 
+vi.hoisted(() => { process.env.TZ = 'America/Denver'; }); // where the sample business is
+
 // The demo's sample data is rebuilt around "now": one lead a day, and the newest ten days
 // are not finished jobs yet. Viewed just after midnight on New Year's Day.
 const NOW = new Date(2027, 0, 1, 0, 30);
@@ -24,12 +26,15 @@ const appointments = [-30, -12, -1, 0, 3, 40].map(d => ({
 const events = Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, agent: 'reactivator' as const, kind: 'outreach', message: `Texted ${i}`, created_at: daysAgo(i / 3) }));
 const money = { revenue_cents: 500_00, expenses_cents: 200_00, profit_cents: 300_00, collected_cents: 0, ar_cents: 0, invoices_outstanding: 0, period: '2026-12', period_start: '2026-12-01', period_end: '2026-12-31', date_pulled: '2027-01-01' } as unknown as MoneyTotals;
 
+const ads = { spend_cents: 100, leads: 1, cpl_cents: 100, impressions: 1, clicks: 1, platforms: [],
+  campaigns: [{ platform: 'meta' as const, campaign_id: 'c1', campaign_name: 'Sample campaign', spend_cents: 100, leads: 1, cpl_cents: 100, impressions: 1, clicks: 1, date_pulled: '2027-01-01' }], date_pulled: '2027-01-01' };
+
 const show = (isDemo: boolean, id = isDemo ? DEMO_SESSION_ID : 's1') => render(
   <DashEditingProvider>
     <DashboardView
       session={{ id, mate_name: 'Bramblecrest' }} leads={leads} isDemo={isDemo} glance={{ activeAgents: 5, reviewsCollected: 3 }}
       locks={zoneLocks({ sessionId: 's1', collected: { google_connected: true }, agentEnabled: true, operatorPhone: '+18015550100', adsPresent: true, moneyPresent: true })}
-      data={{ events, appointments, wins: [], reactivation: null, reputation: null, reviews, capabilities: [], incidents: [], weekActionCount: 0, missedCallCount: 0, ads: null, money }}
+      data={{ events, appointments, wins: [], reactivation: null, reputation: null, reviews, capabilities: [], incidents: [], weekActionCount: 0, missedCallCount: 0, ads, money }}
     />
   </DashEditingProvider>,
 );
@@ -93,6 +98,41 @@ describe('the first minutes of a month', () => {
     expect(screen.getAllByText('this week').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/^REVENUE · THIS MONTH$/).length).toBeGreaterThan(0);
     for (const chip of screen.getAllByTestId('recovered-delta')) expect(chip).toHaveTextContent(/^\$400$/);
+  });
+});
+
+// 7:30 pm on December 31 in Utah. The sample data is stamped with the UTC day, January 1.
+describe('New Year\'s Eve in the evening', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime('2027-01-01T02:30:00Z'); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is not "updated" tomorrow on the demo\'s revenue and ad cards', () => {
+    show(true);
+    expect(screen.queryByText(/updated 2027-01-01/)).toBeNull();
+    expect(screen.getAllByText(/QuickBooks · updated 2026-12-31$/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Last 30 days · updated 2026-12-31$/).length).toBeGreaterThan(0);
+  });
+
+  it.each([['a client', false], ['any other demo session', true]])('leaves the dates of %s alone', (_who, isDemo) => {
+    show(isDemo, 's1');
+    expect(screen.getAllByText(/updated 2027-01-01$/).length).toBeGreaterThan(1);
+    expect(screen.queryByText(/updated 2026-12-31/)).toBeNull();
+  });
+});
+
+describe('the calendar on a phone', () => {
+  // Real Chrome measures the width; here, the rule that decides it.
+  const columns = (day: string) => screen.getAllByTestId(day).map(c => c.parentElement!.style.gridTemplateColumns);
+
+  it('may shrink its columns to fit on the demo', () => {
+    show(true);
+    const today = new Date();
+    for (const c of columns(`day-cell-${today.getMonth() + 1}-${today.getDate()}`)) expect(c).toBe('repeat(7, minmax(0, 1fr))');
+  });
+
+  it('is laid out as before for a client', () => {
+    show(false);
+    for (const c of columns(`day-cell-${new Date().getDate()}`)) expect(c).toBe('repeat(7, 1fr)');
   });
 });
 
