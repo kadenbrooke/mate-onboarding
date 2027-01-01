@@ -263,6 +263,21 @@ describe('a screen reader', () => {
     expect(heard()).toMatch(/31 replied and 9 booked/);
   });
 
+  it('hears of the review first and the referral after it', async () => {
+    withMotion();
+    await story(4);
+    await press('Next scene');
+    await tick(undefined, 6_000);
+    expect(heard()).toMatch(/Reviews: 1, 5 stars/);
+    expect(heard()).toMatch(/Referrals: 0/);
+    expect(heard()).not.toMatch(/Jordan refers a neighbor/);
+    expect(screen.getByText(/My neighbor Riley/).closest('[aria-hidden=true]')).not.toBeNull();
+    await tick(undefined, 5_000);
+    expect(heard()).toMatch(/Referrals: 1/);
+    expect(heard()).toMatch(/Jordan refers a neighbor, Riley/);
+    expect(screen.getByText(/My neighbor Riley/).closest('[aria-hidden=true]')).toBeNull();
+  });
+
   it('hears about the 240 only when their count is up', async () => {
     withMotion();
     await story(6);

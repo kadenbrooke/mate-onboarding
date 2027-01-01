@@ -2,11 +2,12 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { refuseIfWritesDisabled } from '@/lib/supabase/write-gate';
 import { assertAssistantAccess } from '@/lib/assistant/access';
-import { buildAssistantContext, demoCallFirst } from '@/lib/assistant/context';
+import { buildAssistantContext } from '@/lib/assistant/context';
+import { buildDemoContext, loadDemoLeads } from '@/lib/assistant/demoContext';
+import { isDemoSessionId } from '@/lib/portal/demo';
 import { fetchRevenueBySource, type RevenueQuery } from '@/lib/metrics/revenue';
 import { portkeyChatStream, type ChatMessage } from '@/lib/demo/portkey';
 import type { Lead } from '@/lib/metrics/leads';
-import type { LiveScoreQuery } from '@/lib/leads/liveScores';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'chat not found' }, { status: 404 });
   }
 
-  const [{ data: session }, { data: leadsData }, { data: history }, revenueRows] = await Promise.all([
+  const [{ data: session }, { data: leadsData, error: leadsError }, { data: history }, revenueRows] = await Promise.all([
     supabase.from('onboarding_sessions').select('collected').eq('id', session_id).maybeSingle(),
     // is_test excluded: the assistant answers questions about the client's book of
     // business, so reseller/founder demo leads must not show up in its context
@@ -49,14 +50,23 @@ export async function POST(request: NextRequest) {
     fetchRevenueBySource(supabase as unknown as RevenueQuery, session_id),
   ]);
 
+  // On the public demo an unread book must not be described as an empty one. Said before
+  // anything is saved, so asking again starts clean.
+  if (isDemoSessionId(session_id) && (leadsError || !leadsData)) {
+    console.error('[assistant] client_leads read failed:', leadsError?.code ?? '', leadsError?.message ?? 'no data');
+    return NextResponse.json({ error: 'assistant unavailable' }, { status: 502 });
+  }
+
   let businessName: string | null = null;
   const collected = session?.collected as Record<string, unknown> | undefined;
   const company = collected?.company as { name?: string } | undefined;
   if (company?.name) businessName = company.name;
 
   const leads = (leadsData ?? []) as Lead[];
-  const callFirst = await demoCallFirst(supabase as unknown as LiveScoreQuery, session_id, leads);
-  const system = buildAssistantContext(leads, businessName, revenueRows, callFirst);
+  // The public demo has its own prompt, with its sample leads in it. Nobody else gets it.
+  const system = isDemoSessionId(session_id)
+    ? buildDemoContext(leads, businessName, revenueRows, await loadDemoLeads(supabase as unknown as Parameters<typeof loadDemoLeads>[0], session_id, leads))
+    : buildAssistantContext(leads, businessName, revenueRows);
   const priorMsgs: ChatMessage[] = (history ?? []).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
   const messages: ChatMessage[] = [...priorMsgs, { role: 'user', content: content.trim() }];
 

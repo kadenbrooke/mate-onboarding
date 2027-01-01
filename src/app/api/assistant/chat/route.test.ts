@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createFakeDb, seedTenants, USERS, TENANT_A, TENANT_B, DEMO, type FakeDb } from '@/test/fakeSupabase';
 
 // The real access gate (assertAssistantAccess -> api-gate -> dash-access) and
@@ -28,6 +28,7 @@ vi.mock('@/lib/demo/portkey', () => ({
 
 import { portkeyChatStream } from '@/lib/demo/portkey';
 import { POST } from './route';
+import { CLIENT_LEADS, CLIENT_PROMPT, CLIENT_ROWS } from '@/lib/assistant/clientPrompt.fixture';
 
 const req = (body: unknown) =>
   new Request('http://x/api/assistant/chat', {
@@ -39,6 +40,10 @@ const send = (session_id: string, chat_id: string) =>
   POST(req({ session_id, chat_id, content: 'hi' }) as never);
 
 const writesTo = (table: string) => h.db.writes.filter(w => w.table === table);
+
+// The demo's prompt splits leads at 30 days old, so these tests need a fixed today.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime('2027-01-01T18:00:00Z'); });
+afterEach(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -156,32 +161,47 @@ describe('POST /api/assistant/chat', () => {
     ] }));
   });
 
-  describe('"Who should I call first?"', () => {
+  describe('the system prompt', () => {
     const OTHER_DEMO = 'eeeeeeee-0000-4000-8000-000000000005';
-    const seed = (session_id: string) => {
-      h.db.tables.client_leads = [['cool', 'Sample Cool', 'open', 20], ['hot', 'Sample Hot', 'open', 60], ['done', 'Sample Done', 'serviced', 90]].map(([id, name, status]) => ({
-        id, name, status, session_id, is_test: false, source: 'text', service: 'Spider', city: 'Lehi', quote_cents: 31900, phone: '+18015550009', created_at: '2027-01-01T01:00:00Z',
-      }));
-      h.db.tables.client_lead_scores = [['cool', 20], ['hot', 60], ['done', 90]].map(([lead_id, score]) => ({ lead_id, score, session_id }));
-    };
     const system = () => (vi.mocked(portkeyChatStream).mock.calls[0] as unknown as [{ system: string }])[0].system;
+    const seed = (session_id: string) => {
+      h.db.tables.client_leads = CLIENT_LEADS.map(l => ({ ...l, session_id, is_test: false }));
+      h.db.tables.client_lead_revenue_by_source = CLIENT_ROWS.map(r => ({ ...r, session_id }));
+      h.db.tables.onboarding_sessions = h.db.tables.onboarding_sessions.filter(s => s.id !== session_id);
+      h.db.tables.onboarding_sessions.push({ id: session_id, is_demo: session_id !== TENANT_A, collected: { company: { name: 'Sample Paving Co' } } });
+      h.db.tables.assistant_chats.push({ id: 'chat-x', session_id });
+      h.user = USERS.memberA;
+    };
 
-    it('the demo can name its open sample leads, hottest first, without a phone number', async () => {
-      seed(DEMO);
-      await send(DEMO, 'chat-demo');
-      expect(system()).toContain('call first, hottest first: 1. Sample Hot, Spider, Lehi, $319 quote, came in Dec 31 (text); 2. Sample Cool,');
-      expect(system()).not.toMatch(/Sample Done|5550009/);
+    it.each([['a real client', TENANT_A], ['any other demo session', OTHER_DEMO]])('is the same as before, byte for byte, for %s', async (_who, id) => {
+      seed(id);
+      await send(id, 'chat-x');
+      expect(system()).toBe(CLIENT_PROMPT);
+      expect(h.db.reads.some(r => ['client_lead_scores', 'lead_messages'].includes(r.table))).toBe(false);
     });
 
-    it.each([['a real client', TENANT_A, 'chat-a'], ['any other demo session', OTHER_DEMO, 'chat-other']])('%s still sends totals only, and no name', async (_who, id, chat) => {
-      h.user = USERS.memberA;
-      h.db.tables.onboarding_sessions.push({ id: OTHER_DEMO, is_demo: true });
-      h.db.tables.assistant_chats.push({ id: 'chat-other', session_id: OTHER_DEMO });
-      seed(id);
-      await send(id, chat);
-      expect(system()).toContain('3 total leads');
-      expect(system()).not.toMatch(/Sample|call first/);
-      expect(h.db.reads.some(r => r.table === 'client_lead_scores')).toBe(false);
+    it('names the sample leads on the public demo, from that session only and without a phone number', async () => {
+      seed(DEMO);
+      h.db.tables.client_lead_scores = [{ lead_id: 'a', score: 60, session_id: DEMO }];
+      h.db.tables.lead_messages = [{ lead_id: 'a', session_id: DEMO, direction: 'inbound', author: 'lead', channel: 'sms' }];
+      await send(DEMO, 'chat-x');
+      expect(system()).toMatch(/^1\. Sample a, Driveway, Lehi, \$1,200 quote, came in Dec 30, 2026, lead score 60, has texted back$/m);
+      expect(system()).not.toContain('5550109');
+      for (const table of ['client_lead_scores', 'lead_messages']) {
+        expect(h.db.reads.find(r => r.table === table)?.filters).toContainEqual(['session_id', DEMO]);
+      }
+    });
+
+    it('does not tell a demo visitor there are no leads when they could not be read', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      seed(DEMO);
+      h.db.failing.client_leads = 'error';
+      const res = await send(DEMO, 'chat-x');
+      // Not ok is what makes the chat say it could not reach the assistant, try again.
+      expect([res.status, await res.json()]).toEqual([502, { error: 'assistant unavailable' }]);
+      expect(portkeyChatStream).not.toHaveBeenCalled();
+      expect(h.db.writes).toEqual([]);
+      logged.mockRestore();
     });
   });
 

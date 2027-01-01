@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Lead } from '@/lib/metrics/leads';
 import { buildAssistantContext } from './context';
+import { CLIENT_LEADS, CLIENT_PROMPT, CLIENT_ROWS, EMPTY_PROMPT } from './clientPrompt.fixture';
 
 const mk = (o: Partial<Lead>): Lead => ({
   id: 'x', name: null, city: null, service: null, phone: null,
@@ -11,6 +12,11 @@ const mk = (o: Partial<Lead>): Lead => ({
 });
 
 describe('buildAssistantContext', () => {
+  it('has not changed by a byte', () => {
+    expect(buildAssistantContext(CLIENT_LEADS, 'Sample Paving Co', CLIENT_ROWS)).toBe(CLIENT_PROMPT);
+    expect(buildAssistantContext([], null)).toBe(EMPTY_PROMPT);
+  });
+
   it('asks for plain text, because the chat renders replies as-is', () => {
     expect(buildAssistantContext([], null)).toContain('no markdown');
   });

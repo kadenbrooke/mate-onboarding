@@ -28,7 +28,7 @@ export function AgentActivity({ events, names }: {
           {rows.map(r => (
             <div key={r.agent} data-testid={`agent-bar-${r.agent}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{
-                fontSize: 11, fontFamily: FONT_BODY, width: names ? 136 : 92, flexShrink: 0,
+                fontSize: 11, fontFamily: FONT_BODY, width: names ? 168 : 92, flexShrink: 0,
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               }}>
                 {names?.[r.agent] ?? AGENT_LABELS[r.agent] ?? r.agent}

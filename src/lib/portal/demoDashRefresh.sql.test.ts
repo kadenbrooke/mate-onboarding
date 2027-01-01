@@ -26,11 +26,18 @@
 // dumped in full before and after every run and compared byte for byte.
 //
 // Only invented data is seeded.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_SESSION_ID } from './demo';
+import { buildDemoContext, loadDemoLeads } from '@/lib/assistant/demoContext';
+import { applySort, partitionByRecency } from '@/components/dash/leads/leadsControls';
+import { SOURCE_LABELS } from '@/lib/metrics/colors';
+import { pipelineTotals, type Lead } from '@/lib/metrics/leads';
+import { speedStats } from '@/lib/metrics/speed';
+import { summarizeReturn, type SourceRevenueRow } from '@/lib/metrics/revenue';
+import { createFakeDb } from '@/test/fakeSupabase';
 
 const mig = (f: string) => readFileSync(path.join(process.cwd(), 'supabase/migrations', f), 'utf8');
 const M0027 = mig('0027_demo_dash_refresh.sql');
@@ -858,3 +865,97 @@ async function refreshlessSummary(db: PGlite): Promise<Summary> {
            (select count(*)::int from public.lead_messages where session_id = $1) as messages,
            (select count(*)::int from public.client_lead_payments where session_id = $1) as payments`, [DEMO]);
 }
+
+// The public demo's assistant is told facts worked out from these rows, and the rows move with
+// the clock. Rebuild them as the hourly job would, look at them as late as the next run, and
+// hold every fact in the prompt against the rows and the dashboard's own functions.
+describe('the demo assistant\'s facts, on other days and hours', () => {
+  const M0020 = mig('0020_lead_live_score.sql');
+  const SCORE_SQL = M0020.slice(0, M0020.indexOf('-- 3. Index for reply recency'));
+  const usd = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
+  const day = (at: string) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Denver' });
+  const ms = (l: Lead) => Date.parse(l.created_at);
+
+  /** Names of the facts that do not hold at this moment. */
+  async function factsAt(db: PGlite, viewed: string): Promise<string[]> {
+    const r = await one<{ leads: Lead[]; messages: Record<string, unknown>[]; scores: { lead_id: string; score: number }[]; sources: SourceRevenueRow[] }>(db, `
+      select (select json_agg(l order by l.created_at desc) from public.client_leads l where session_id = $1) as leads,
+             (select json_agg(m) from public.lead_messages m where session_id = $1) as messages,
+             (select json_agg(v) from public.client_lead_revenue_by_source v where session_id = $1) as sources,
+             (select json_agg(json_build_object('session_id', l.session_id, 'lead_id', l.id, 'score', public.mate_lead_score(
+                l.quote_cents, null, l.city, l.name, l.phone, l.address, null, l.created_at,
+                (select max(m.created_at) from public.lead_messages m where m.lead_id = l.id and m.direction = 'inbound' and m.author = 'lead'),
+                $2::timestamptz))) from public.client_leads l where l.session_id = $1) as scores`, [DEMO, viewed]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(viewed);
+      const fake = createFakeDb({ client_lead_scores: r.scores, lead_messages: r.messages });
+      const text = buildDemoContext(r.leads, 'Sample Pest', r.sources,
+        await loadDemoLeads(fake.client as unknown as Parameters<typeof loadDemoLeads>[0], DEMO, r.leads));
+
+      // What the dashboard shows.
+      const score = new Map(r.scores.map(s => [s.lead_id, s.score]));
+      const texted = new Set(r.messages.filter(m => m.direction === 'inbound' && m.author === 'lead' && m.channel === 'sms').map(m => m.lead_id));
+      const book = r.leads.map(l => ({ ...l, score: score.get(l.id) ?? null }));
+      const { recent, older } = partitionByRecency(book);
+      const page = applySort(recent, [{ key: 'status', dir: 'asc' }, { key: 'score', dir: 'desc' }]).filter(l => l.status === 'open');
+      const open = book.filter(l => l.status === 'open');
+      const line = (l: Lead) => `${l.name}, ${l.service}, ${l.city}, ${usd(l.quote_cents!)} quote, came in ${day(l.created_at)}, lead score ${l.score}${texted.has(l.id) ? ', has texted back' : ''}`;
+      const oldest = open.reduce((a, l) => (ms(l) < ms(a) ? l : a));
+      const sources = summarizeReturn(r.sources).rows;
+      const totals = pipelineTotals(r.leads);
+      const lost = r.leads.filter(l => l.status === 'quoted' && l.job_outcome === 'lost').length;
+
+      const why = text.match(/^- Why (.+?) is first: (.+?)\. The lead score goes up/m);
+      const weakest = text.match(/the weakest source: (.+?) \((\d+)%\)\. Most cash collected: (.+?) \((\$[\d,]+)\)/);
+      const label = (s: string) => SOURCE_LABELS[s] ?? s;
+      const first = page[0];
+      const highest = (of: Lead[]) => Math.max(...of.map(l => l.score!));
+      const wrong = Object.entries({
+        'the call list is empty': page.length > 0,
+        'call order': JSON.stringify([...text.matchAll(/^\d+\. (.+)$/gm)].map(m => m[1])) === JSON.stringify(page.map(line)),
+        'older leads': JSON.stringify([...text.matchAll(/^- ([^:\n]+lead score \d+(?:, has texted back)?)$/gm)].map(m => m[1]))
+          === JSON.stringify(older.filter(l => l.status === 'open').map(line)),
+        'first lead': why?.[1] === first?.name,
+        'highest score': !!first && why![2].startsWith(`the highest lead score of the open leads${highest(open) === first.score && !older.some(l => l.status === 'open' && l.score === first.score) ? '' : ' from the last 30 days'} (${first.score})`),
+        'shared score': !!first && why![2].includes('share it') === (page.filter(l => l.score === first.score).length > 1),
+        'newest': !!first && why![2].includes('the newest open lead') === (ms(first) === Math.max(...open.map(ms))),
+        'first has texted back': !!first && why![2].includes('texted back') === texted.has(first.id),
+        'oldest': text.includes(`which lead is the oldest: ${line(oldest)}.`),
+        'biggest': open.filter(l => l.quote_cents === Math.max(...open.map(o => o.quote_cents!))).some(l => text.includes(`Biggest open quote: ${line(l)}.`)),
+        'weakest source': !!weakest && Number(weakest[2]) === Math.min(...sources.map(x => x.winRate!))
+          && sources.some(x => label(x.source) === weakest[1] && x.winRate === Number(weakest[2])),
+        'top cash': !!weakest && weakest[3] === label(sources[0].source) && weakest[4] === usd(sources[0].collected_cents),
+        'each source': sources.every(x => text.includes(`- ${label(x.source)}: ${x.won} of ${x.leads} leads won (${x.winRate}%), ${usd(x.collected_cents)} collected`)),
+        'mostly undecided': text.includes('mostly undecided') === sources.every(x => x.lost * 2 <= x.leads - x.won),
+        'revenue': text.includes(`Revenue won so far: ${usd(totals.cents.serviced)}, from ${totals.counts.serviced} finished jobs.`),
+        'counts': text.includes(`${r.leads.length} leads in all: ${totals.counts.open} open, ${totals.counts.booked} booked, ${totals.counts.quoted} quoted (${lost} of them said no`),
+        'stages': text.includes(`open ${usd(totals.cents.open)}, booked ${usd(totals.cents.booked)}, quoted ${usd(totals.cents.quoted)}.`),
+        'response time': text.includes(`Average response time to a new lead: ${speedStats(r.leads).avgReplySeconds} seconds.`),
+        'today': text.includes(`Today is ${day(viewed)}.`),
+        'no lead from the future': r.leads.every(l => ms(l) <= Date.parse(viewed)),
+        'no blanks': !/undefined|null|NaN/.test(text),
+      }).filter(([, ok]) => !ok).map(([what]) => what);
+      return wrong;
+    } finally { vi.useRealTimers(); }
+  }
+
+  it('hold for 62 days, at every hour of the day', async () => {
+    const db = await appliedDb();
+    await db.exec(SCORE_SQL);
+    const wrong: string[] = [];
+    // Two runs a day, moving through the hours, and the first run of each UTC month: the newest
+    // lead is then minutes old, has not texted back and is not first.
+    const runs = Array.from({ length: 62 * 2 }, (_, i) => Date.UTC(2027, 0, 1 + Math.floor(i / 2), (i * 11) % 24, 7));
+    for (const ran of [...runs, Date.UTC(2027, 1, 1, 0, 7), Date.UTC(2027, 2, 1, 0, 7)]) {
+      await refresh(db, new Date(ran).toISOString());
+      await db.exec('vacuum'); // nothing else clears the deleted rows here, and reads slow to a crawl
+      for (const late of [0, 59]) { // minutes: just after the run, and just before the next
+        const viewed = new Date(ran + late * 60_000).toISOString();
+        const bad = await factsAt(db, viewed);
+        if (bad.length) wrong.push(`${viewed}: ${bad.join(', ')}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, T);
+});

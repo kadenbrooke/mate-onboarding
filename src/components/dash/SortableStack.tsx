@@ -27,12 +27,14 @@ export interface StackItem {
  * editing the stack renders as a plain ordered list (no dnd overhead) but still
  * honours the stored order.
  */
-export function SortableStack({ sessionId, stackId, items, editing, onDone }: {
+export function SortableStack({ sessionId, stackId, items, editing, onDone, fit = false }: {
   sessionId: string;
   stackId: string;
   items: StackItem[];
   editing: boolean;
   onDone?: () => void;
+  /** Hold every card to the screen's width instead of the widest card's (the public demo). */
+  fit?: boolean;
 }) {
   const defaultIds = items.map((i) => i.id);
   const { order, setOrder, reset, isCustomized } = useStackOrder(sessionId, stackId, defaultIds);
@@ -76,9 +78,10 @@ export function SortableStack({ sessionId, stackId, items, editing, onDone }: {
     </div>
   ) : null;
 
+  const grid: React.CSSProperties = { display: 'grid', gap: 10, ...(fit ? { gridTemplateColumns: 'minmax(0, 1fr)' } : null) };
   if (!editing) {
     return (
-      <div style={{ display: 'grid', gap: 10 }}>
+      <div style={grid}>
         {ordered.map((id) => <div key={id}>{byId.get(id)}</div>)}
       </div>
     );
@@ -94,7 +97,7 @@ export function SortableStack({ sessionId, stackId, items, editing, onDone }: {
         onDragEnd={onDragEnd}
       >
         <SortableContext items={ordered} strategy={verticalListSortingStrategy}>
-          <div style={{ display: 'grid', gap: 10 }}>
+          <div style={grid}>
             {ordered.map((id) => (
               <SortableCard key={id} id={id}>{byId.get(id)}</SortableCard>
             ))}

@@ -293,7 +293,8 @@ export function TrendCard({ leads, trailing = false }: {
               display: 'inline-flex', alignItems: 'center', gap: 3,
               fontSize: 10,
               letterSpacing: 1,
-              padding: '5px 10px',
+              // The demo's chips give a little below 390px, so the row ends inside its card.
+              padding: trailing ? '5px clamp(5px, calc(10px - (390px - 100vw) / 6), 10px)' : '5px 10px',
               borderRadius: 99,
               border: 'none',
               cursor: 'pointer',

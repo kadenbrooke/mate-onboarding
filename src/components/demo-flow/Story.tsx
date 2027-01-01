@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import {
   Bug, CalendarBlank, CaretLeft, ChatCircle, Check, GoogleLogo, PaperPlaneTilt, Phone as PhoneIcon,
-  PhoneX, Star, User, type Icon,
+  PhoneX, Star, User, UserPlus, type Icon,
 } from '@phosphor-icons/react';
 import { useHydrated } from '@/lib/useHydrated';
 import { FLOW_AGENTS, FLOW_AGENT_NAMES as NAME, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
@@ -26,7 +26,7 @@ import s from './story.module.css';
 // fetched while it plays, so once open it survives losing the internet. Only
 // leaving it needs a connection: see `leave`.
 
-type Board = { leads: number; resp: number | null; booked: number; rev: number; revs: number };
+type Board = { leads: number; resp: number | null; booked: number; rev: number; revs: number; refs: number };
 type Scene = {
   title: string; say: string; d: Board;
   /** Agents finished, and the one at work (index into FLOW_AGENTS). */
@@ -35,6 +35,8 @@ type Scene = {
   at: number; thread: 'j' | 'd' | null;
   /** When the scene's cause lands, in seconds. The board keeps what it said until then. */
   land?: number;
+  /** The same for the referral, which comes after the review. */
+  referred?: number;
   /** The title is what comes of it, so it lands then too. */
   outcome?: boolean;
 };
@@ -47,32 +49,35 @@ const FLOWN = 2.8;
 // Nobody is sent to Google by a link: Jordan is asked, goes there and says so ("Done!",
 // at 5.2). Only then is there a review to count.
 const REVIEWED = 5.85;
+// The second job starts once the review is counted: one more text, and time to read it
+// before Jordan answers (at 9.8).
+const REFERRED = 10.45;
 
 const SCENES: Scene[] = [
   { title: 'Jordan Ellis', done: 0, on: -1, at: 0, thread: null,
     say: `A demo of ${FLOW_PRODUCT_NAME}. Follow one made-up lead, Jordan Ellis, through Bramblecrest Pest Control, a made-up Utah pest-control company. Tap, swipe or use the arrow keys to move.`,
-    d: { leads: 0, resp: null, booked: 0, rev: 0, revs: 0 } },
+    d: { leads: 0, resp: null, booked: 0, rev: 0, revs: 0, refs: 0 } },
   { title: NAME.first_responder, done: 0, on: 0, at: 1, thread: 'j', land: 1.05,
     say: `${NAME.first_responder}: Jordan calls and nobody answers. A text goes back in 47 seconds and asks about the job: ants in a house in Lehi.`,
-    d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
+    d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0, refs: 0 } },
   { title: NAME.cultivator, done: 1, on: 1, at: 2, thread: 'j',
     say: `${NAME.cultivator}: Jordan goes quiet. More texts go out on days 2, 4 and 6. Jordan replies on day 7.`,
-    d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0 } },
+    d: { leads: 1, resp: 47, booked: 0, rev: 0, revs: 0, refs: 0 } },
   { title: 'Booked', done: 1, on: 1, at: 2, thread: 'j', land: 1.15, outcome: true,
     say: 'Jordan is booked for Thursday at 9 AM. The job lands on the calendar and $349 lands on the dashboard.',
-    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0 } },
-  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: REVIEWED,
-    say: `${NAME.reputation_builder}: after the job, a text asks Jordan for a rating. 4 or 5 stars gets a text asking for a Google review. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars, finds the business on Google and leaves a review.`,
-    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
+    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 0, refs: 0 } },
+  { title: NAME.reputation_builder, done: 2, on: 2, at: 3, thread: 'j', land: REVIEWED, referred: REFERRED,
+    say: `${NAME.reputation_builder}: after the job, a text asks Jordan for a rating. 4 or 5 stars gets a text asking for a Google review. 1 to 3 stars goes to private feedback for the owner. Jordan gives 5 stars, finds the business on Google and leaves a review. Then a separate text asks if Jordan knows anyone else who needs pest control. Jordan refers a neighbor, Riley, also made up.`,
+    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1, refs: 1 } },
   { title: NAME.command_center, done: 3, on: 3, at: 4, thread: null,
-    say: `${NAME.command_center}: the whole trail in one place. 1 lead, 47-second response, 1 job booked, $349 revenue and one 5-star review, all from Jordan Ellis, (801) 555-0142.`,
-    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
+    say: `${NAME.command_center}: the whole trail in one place. 1 lead, 47-second response, 1 job booked, $349 revenue, one 5-star review and 1 referral, all from Jordan Ellis, (801) 555-0142.`,
+    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1, refs: 1 } },
   { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd',
     say: `${NAME.reactivator}: texts go out to an old customer list, 240 past customers who have not booked in over a year.`,
-    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1 } },
+    d: { leads: 1, resp: 47, booked: 1, rev: 349, revs: 1, refs: 1 } },
   { title: NAME.reactivator, done: 4, on: 4, at: 4, thread: 'd', land: FLOWN,
     say: `${NAME.reactivator}: 31 past customers reply and 9 book. Booked jobs rise to 10 and revenue rises to $3,490.`,
-    d: { leads: 1, resp: 47, booked: 10, rev: 3490, revs: 1 } },
+    d: { leads: 1, resp: 47, booked: 10, rev: 3490, revs: 1, refs: 1 } },
 ];
 const LAST = SCENES.length - 1;
 
@@ -99,13 +104,15 @@ const BUBBLES: Bubble[] = [
   { t: 'j', from: 4, who: 'c', d: 2.0, stars: 'five' },
   { t: 'j', from: 4, who: 'b', d: 3.4, text: 'Thank you! Could you find us on Google and leave a review?' },
   { t: 'j', from: 4, who: 'c', d: 5.2, gap: true, text: 'Done!' },
+  { t: 'j', from: 4, who: 'b', d: 7.2, gap: true, text: 'One more thing: know anyone else who needs pest control? Send them our way!' },
+  { t: 'j', from: 4, who: 'c', d: 9.8, text: 'My neighbor Riley has ants too. Just passed along your number!' },
   { t: 'd', from: 6, who: 'b', d: 0.7, text: "Hi Dana, it's Bramblecrest Pest Control. It's been 14 months, and spiders move in for winter. Want a visit?" },
   { t: 'd', from: 7, who: 'c', d: 0.6, text: 'Yes please! Is Tuesday open?' },
   { t: 'd', from: 7, who: 'b', d: 1.7, text: "You're booked: Tue 10:00 AM." },
 ];
 
 /** When everything a scene has to tell has been seen: its last text, its count, or its landing. */
-const endOf = (cur: number) => Math.max(cur === 0 ? 2 : cur === LAST - 1 ? SENT_AT : SCENES[cur].land ?? 0, ...BUBBLES.filter(b => b.from === cur).map(b => b.d));
+const endOf = (cur: number) => Math.max(cur === 0 ? 2 : cur === LAST - 1 ? SENT_AT : SCENES[cur].land ?? 0, SCENES[cur].referred ?? 0, ...BUBBLES.filter(b => b.from === cur).map(b => b.d));
 
 /** When the texts have all gone out, and in the next scene the replies and then the
  *  bookings are all in: their count shows then. */
@@ -250,6 +257,7 @@ function StoryPlayer({ onCall }: { onCall?: (back: boolean) => void }) {
   // Read out after it is seen: the board at the landing, the rest when the scene is over.
   const playing = moving && canMove();
   const landed = useLanded(`board ${cur}`, scene.land ?? 0, playing);
+  const referred = useLanded(`referral ${cur}`, scene.referred ?? 0, playing);
   const told = useLanded(`scene ${cur}`, endOf(cur), playing);
 
   const replay = (n: number) => {
@@ -291,7 +299,7 @@ function StoryPlayer({ onCall }: { onCall?: (back: boolean) => void }) {
           <div className={s.picture} aria-hidden={!told}><ScenePicture key={cur} cur={cur} /></div>
         </section>
         {cur !== 5 && <PhoneScreen cur={cur} moving={moving} told={told} />}
-        <Scoreboard cur={cur} moving={moving} landed={landed} />
+        <Scoreboard cur={cur} moving={moving} landed={landed} referred={referred} />
         {cur === LAST && moving && <Flight stage={stage} />}
       </main>
       <p className={f.sr} aria-live="polite">Scene {cur + 1} of {SCENES.length}. {told && <span>{scene.say}</span>}</p>
@@ -380,17 +388,21 @@ function ScenePicture({ cur }: { cur: number }) {
       </div>
     );
     case 4: return (
-      <div className={s.x} role="img" aria-label="4 or 5 stars: asked for a public Google review. 1 to 3 stars: private feedback to the owner. Jordan gave 5 stars and left a review on Google.">
+      <div className={s.x} role="img" aria-label="4 or 5 stars: asked for a public Google review, then for a referral. 1 to 3 stars: private feedback to the owner. Jordan gave 5 stars, left a review on Google and referred a neighbor.">
         <div className={s.fork}>
           <span className={s.rated}>{[0, 1, 2, 3, 4].map(i => <Star key={i} className={s.pop} style={delay(2 + i * 0.09)} weight="fill" />)}</span>
           <svg className={s.split} viewBox="0 0 400 88" preserveAspectRatio="none">
-            <path className={s.off} d="M200 0C200 52 304 34 304 88" />
-            <path className={s.off} d="M200 0C200 52 96 34 96 88" />
-            <path className={s.took} d="M200 0C200 52 96 34 96 88" />
+            <path className={s.off} d="M200 0C200 52 335 34 335 88" />
+            <path className={s.off} d="M200 0V88" />
+            <path className={s.off} d="M200 0C200 52 65 34 65 88" />
+            <path className={s.took} d="M200 0C200 52 65 34 65 88" />
+            <path className={`${s.took} ${s.tookNext}`} d="M200 0V88" />
           </svg>
           <span className={s.ball}><b /></span>
-          {/* The stars pick the way. Google lights only once the review is there. */}
+          {/* The stars pick the way. Google lights only once the review is there, and the
+              referral only once Jordan has sent someone. */}
           <span className={`${s.out} ${s.outOn}`}><GoogleLogo weight="bold" />Google<small>4-5<Star weight="fill" /></small></span>
+          <span className={`${s.out} ${s.outOn} ${s.outNext}`}><UserPlus weight="bold" />Referral<small>4-5<Star weight="fill" /></small></span>
           <span className={`${s.out} ${s.outOff}`}><User weight="bold" />Owner<small>1-3<Star weight="fill" /></small></span>
         </div>
       </div>
@@ -627,14 +639,14 @@ function Figure({ now, was, land, name }: { now: string; was: string | null; lan
 
 /** The owner's side: the same cards as the dashboard it leads to. A scene starts from
  *  the board of the one before it, whichever scene he came from. */
-function Scoreboard({ cur, moving, landed }: { cur: number; moving: boolean; landed: boolean }) {
-  const { d, land = 0 } = SCENES[cur];
+function Scoreboard({ cur, moving, landed, referred }: { cur: number; moving: boolean; landed: boolean; referred: boolean }) {
+  const { d, land = 0, referred: refLand = land } = SCENES[cur];
   const before = moving && cur > 0 ? SCENES[cur - 1].d : d;
   const board = useRef<HTMLElement>(null);
   useTravel(board, cur, moving);
   const show = (k: keyof Board, v: Board) => (k === 'rev' ? money(v.rev) : k === 'resp' ? (v.resp === null ? '-' : `${v.resp}s`) : String(v[k]));
   const figure = (k: keyof Board, name: string) => (
-    <Figure now={show(k, d)} was={before[k] !== d[k] ? show(k, before) : null} land={land} name={name} />
+    <Figure now={show(k, d)} was={before[k] !== d[k] ? show(k, before) : null} land={k === 'refs' ? refLand : land} name={name} />
   );
   const said = landed ? d : before;
   const stats: Array<{ k: keyof Board; n: string; say: string }> = [
@@ -642,6 +654,7 @@ function Scoreboard({ cur, moving, landed }: { cur: number; moving: boolean; lan
     { k: 'resp', n: 'Speed', say: said.resp === null ? 'Response time: none yet' : `Response time: ${said.resp} seconds` },
     { k: 'booked', n: 'Booked', say: `Jobs booked: ${said.booked}` },
     { k: 'revs', n: 'Reviews', say: `Reviews: ${said.revs}${said.revs ? ', 5 stars' : ''}` },
+    { k: 'refs', n: 'Referrals', say: `Referrals: ${(referred ? d : before).refs}` },
   ];
   // A dot leaves for the board when something is about to change on it. In the last
   // scene the nine bookings do that themselves.
@@ -655,7 +668,7 @@ function Scoreboard({ cur, moving, landed }: { cur: number; moving: boolean; lan
       <div className={s.stats}>
         {stats.map(t => <div key={`${t.k}${cur}`} role="group" aria-label={t.say}>{figure(t.k, t.n)}</div>)}
       </div>
-      <span key={`w${cur}`} className={s.wire} aria-hidden>{sends && <i style={delay(land - 0.35)} />}</span>
+      <span key={`w${cur}`} className={s.wire} aria-hidden>{sends && [...new Set([land, refLand])].map(at => <i key={at} style={delay(at - 0.35)} />)}</span>
     </section>
   );
 }

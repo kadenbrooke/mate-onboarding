@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DashboardView } from './DashboardView';
 import { DashEditingProvider } from '@/lib/dashEditing';
@@ -133,6 +133,25 @@ describe('the calendar on a phone', () => {
   it('is laid out as before for a client', () => {
     show(false);
     for (const c of columns(`day-cell-${new Date().getDate()}`)) expect(c).toBe('repeat(7, 1fr)');
+  });
+});
+
+describe('the Pipeline tab on a phone', () => {
+  const open = (isDemo: boolean) => {
+    show(isDemo);
+    fireEvent.click(within(document.querySelector('.dash-nav') as HTMLElement).getByText('Pipeline'));
+    const tab = screen.getByTestId('view-leads');
+    return { columns: (tab.firstElementChild as HTMLElement).style.gridTemplateColumns, chip: within(tab).getByRole('button', { name: 'WEEK' }).getAttribute('style') };
+  };
+
+  it('holds its cards to the screen on the demo', () => {
+    expect(open(true).columns).toBe('minmax(0, 1fr)');
+  });
+
+  it('is laid out as before for a client', () => {
+    const { columns, chip } = open(false);
+    expect(columns).toBe('');
+    expect(chip).toContain('padding: 5px 10px');
   });
 });
 
