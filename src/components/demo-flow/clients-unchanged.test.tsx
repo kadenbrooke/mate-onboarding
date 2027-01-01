@@ -22,6 +22,16 @@ describe('demo agent names', () => {
     expect(screen.getByText(CREW_AGENTS[1].label)).toBeInTheDocument();
   });
 
+  it('and the line under the name stay the client\'s own; the demo\'s says both halves of the job', () => {
+    const live = [{ key: 'reputation_builder', label: 'x', status: 'live' }] as never;
+    const { unmount } = render(<CrewRoster capabilities={live} />);
+    expect(screen.getByText('turns happy jobs into reviews')).toBeInTheDocument();
+    unmount();
+    dashboard(true);
+    expect(FLOW_AGENT_NAMES.reputation_builder).toBe('Ask For Reviews And Referrals');
+    expect(screen.getAllByText('turns happy jobs into reviews and referrals').length).toBeGreaterThan(0);
+  });
+
   const events = (['first_responder', 'cultivator', 'reactivator', 'reputation'] as const)
     .map((agent, i) => ({ id: String(i), agent, kind: 'x', message: '', created_at: new Date().toISOString() }));
   const labels = () => screen.getAllByTestId(/^agent-bar-/).map(row => row.firstElementChild as HTMLElement);
@@ -54,6 +64,7 @@ describe('demo agent names', () => {
   it('are nowhere on a real client\'s dashboard', () => {
     const page = dashboard().textContent!;
     for (const a of FLOW_AGENTS) expect(page).not.toContain(a.name);
+    expect(page).not.toMatch(/reviews and referrals/i);
     expect(page).toContain('Follow-up engine');
     expect(page).toContain('Lead Response');
   });

@@ -39,7 +39,7 @@ import { MovableDashGrid, type MovableCard } from './MovableDashGrid';
 import { SortableStack, type StackItem } from './SortableStack';
 import { SetupChecklist } from './SetupChecklist';
 import type { DashData } from './types';
-import { FLOW_AGENT_NAMES, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
+import { FLOW_AGENT_HINTS, FLOW_AGENT_NAMES, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
 import { MONEY_CARD_ID, MoneySpotlight } from '@/components/demo-flow/MoneySpotlight';
 import { ZONE_LABELS, ZONE_DESCRIPTIONS, type ZoneId, type ZoneLock } from '@/lib/dash/locks';
 import type { SectionLock } from './Card';
@@ -158,7 +158,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // labelled home.
 
   // Demo only: the crew, activity and follow-up cards take the demo's agent names (demo-flow/names.ts).
-  const crewRoster = <CrewRoster capabilities={data.capabilities} names={isDemo ? FLOW_AGENT_NAMES : undefined} />;
+  const crewRoster = <CrewRoster capabilities={data.capabilities} names={isDemo ? FLOW_AGENT_NAMES : undefined} hints={isDemo ? FLOW_AGENT_HINTS : undefined} />;
   const followUpName = isDemo ? FLOW_AGENT_NAMES.reactivator : 'Follow-up engine';
 
   // Calendar zone
