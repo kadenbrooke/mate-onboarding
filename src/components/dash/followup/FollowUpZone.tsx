@@ -15,13 +15,16 @@ export function FollowUpZone({
   reactivation,
   wins,
   showLabel = true,
+  name = ZONE_LABELS['zone-followup'],
 }: {
   reactivation: Reactivation | null;
   wins: ReactivationWin[];
   showLabel?: boolean;
+  /** What the card is called. Only the public demo passes one. */
+  name?: string;
 }) {
   // Desktop suppresses the card label: the surrounding SectionCard carries it.
-  const label = showLabel ? 'FOLLOW-UP ENGINE' : undefined;
+  const label = showLabel ? name.toUpperCase() : undefined;
   // No client action turns this on -- the Reactivator is a future feature,
   // not a connection the client can make. Same cover the locked SectionCard
   // uses (ComingSoon), reused here because this state is reachable even when
@@ -29,7 +32,7 @@ export function FollowUpZone({
   if (reactivation == null) {
     return (
       <Card label={label} themeKey="follow-up-engine">
-        <ComingSoon zoneLabel={ZONE_LABELS['zone-followup']} description={ZONE_DESCRIPTIONS['zone-followup']} />
+        <ComingSoon zoneLabel={name} description={ZONE_DESCRIPTIONS['zone-followup']} />
       </Card>
     );
   }

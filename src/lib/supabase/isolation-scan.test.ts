@@ -37,6 +37,8 @@ const SHARED_ONLY: Record<string, string> = {
   'app/api/mate/complete/route.ts': '/api/mate/complete',
   'app/api/portal/route.ts': '/api/portal',
   'app/api/demo/start/route.ts': '/api/demo/start',
+  'app/api/demo/session/[id]/route.ts': '/api/demo/session/11111111-1111-4111-8111-111111111111',
+  'lib/demo-flow/sessionView.ts': '/api/demo/session/11111111-1111-4111-8111-111111111111',
   'app/handoff/[sessionId]/page.tsx': '/handoff/11111111-1111-4111-8111-111111111111',
   'lib/mate/portal-tools.ts': '/api/mate',
 };

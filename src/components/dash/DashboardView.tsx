@@ -38,6 +38,8 @@ import { MovableDashGrid, type MovableCard } from './MovableDashGrid';
 import { SortableStack, type StackItem } from './SortableStack';
 import { SetupChecklist } from './SetupChecklist';
 import type { DashData } from './types';
+import { FLOW_AGENT_NAMES, FLOW_PRODUCT_NAME } from '@/lib/demo-flow/names';
+import { MONEY_CARD_ID, MoneySpotlight } from '@/components/demo-flow/MoneySpotlight';
 import { ZONE_LABELS, ZONE_DESCRIPTIONS, type ZoneId, type ZoneLock } from '@/lib/dash/locks';
 import type { SectionLock } from './Card';
 import {
@@ -66,7 +68,7 @@ function LinkCard({ href, label }: { href: string; label: string }) {
   );
 }
 
-export function DashboardView({ session, leads, optedOutPhones = [], optedOutReadAvailable = true, returns = null, data, locks, glance, isDemo = false }: {
+export function DashboardView({ session, leads, optedOutPhones = [], optedOutReadAvailable = true, returns = null, data, locks, glance, isDemo = false, flowFocus = false }: {
   session: {
     id: string; mate_name?: string | null;
     agent_name?: string;
@@ -88,8 +90,12 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   /** The public sample dashboard. Hides the NEEDS ATTENTION placeholder, which
    *  has no queue behind it yet and would read as unfinished in a sales demo. */
   isDemo?: boolean;
+  /** Opened from the sales demo (page.tsx sets it for the demo session only):
+   *  land on the Follow-Up Engine, highlighted. */
+  flowFocus?: boolean;
 }) {
-  const [view, setView] = useState<MobileView>('home');
+  // The phone layout keeps the Follow-Up Engine on its Money tab.
+  const [view, setView] = useState<MobileView>(flowFocus ? 'money' : 'home');
   // Turns a computed lock into the prop SectionCard expects, or undefined when
   // the zone is unlocked. The view never evaluates gates: it receives locks
   // already computed in page.tsx, keeping the gate logic in one place.
@@ -131,11 +137,15 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // helper and its tests stay put for whenever business revenue gets its own
   // labelled home.
 
+  // Demo only: the crew, activity and follow-up cards take the demo's agent names (demo-flow/names.ts).
+  const crewRoster = <CrewRoster capabilities={data.capabilities} names={isDemo ? FLOW_AGENT_NAMES : undefined} />;
+  const followUpName = isDemo ? FLOW_AGENT_NAMES.reactivator : 'Follow-up engine';
+
   // Calendar zone
   const calendarZone = <BookedCalendar appointments={data.appointments} />;
 
   // Follow-up zone
-  const followUpZone = <FollowUpZone reactivation={data.reactivation} wins={data.wins} />;
+  const followUpZone = <FollowUpZone reactivation={data.reactivation} wins={data.wins} name={followUpName} />;
 
   // Reputation zone
   const reputationZone = <ReputationZone reputation={data.reputation} reviews={data.reviews} />;
@@ -167,7 +177,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // Agent Activity (2026-07): pairs with Reply Time on the Agents tab --
   // speed (Reply Time) + volume (this) is the CEO-glance pair, not a pile
   // of extra agent stats.
-  const agentActivityCard = <AgentActivity events={data.events} />;
+  const agentActivityCard = <AgentActivity events={data.events} names={isDemo ? { ...FLOW_AGENT_NAMES, reputation: FLOW_AGENT_NAMES.reputation_builder } : undefined} />;
 
   // Lead-flow zone: trend on top, 2x2 stat grid below (quality gauge lives
   // on the HOT RIGHT NOW card since the 2026-07 merge).
@@ -204,7 +214,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       </SectionCard>
     ) },
     { id: 'zone-followup', x: 6, y: 2, w: 6, node: (
-      <SectionCard title="Follow-up engine" locked={lockFor('zone-followup')}><FollowUpZone reactivation={data.reactivation} wins={data.wins} showLabel={false} /></SectionCard>
+      <SectionCard title={followUpName} locked={lockFor('zone-followup')}><FollowUpZone reactivation={data.reactivation} wins={data.wins} name={followUpName} showLabel={false} /></SectionCard>
     ) },
     // Pipeline lives in the RIGHT column: the left stack (Lead flow + Speed +
     // Ads + Revenue) runs much taller than the right (Follow-up + Reputation +
@@ -227,7 +237,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
     { id: 'zone-operations', x: 6, y: 5, w: 6, node: (
       <SectionCard title="Operations" locked={lockFor('zone-operations')}>
         <div style={{ display: 'grid', gap: 10 }}>
-          <CrewRoster capabilities={data.capabilities} />
+          {crewRoster}
           {raceCard}
           {agentActivityCard}
         </div>
@@ -274,11 +284,13 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       ...(returns ? [{ id: 'm-return', node: <ReturnBySource summary={returns} sessionId={session.id} /> }] : []),
       { id: 'm-revenue', node: mobileZone('zone-money', 'Revenue', moneyZone) },
       { id: 'm-ads', node: mobileZone('zone-ads', 'Ad performance', adPerformanceZone) },
-      { id: 'm-followup', node: mobileZone('zone-followup', 'Follow-up engine', followUpZone) },
+      { id: 'm-followup', node: flowFocus
+        ? <div id={MONEY_CARD_ID}>{mobileZone('zone-followup', followUpName, followUpZone)}</div>
+        : mobileZone('zone-followup', followUpName, followUpZone) },
       { id: 'm-reputation', node: mobileZone('zone-reputation', 'Reputation', reputationZone) },
     ],
     crew: [
-      { id: 'm-crew', node: <CrewRoster capabilities={data.capabilities} /> },
+      { id: 'm-crew', node: crewRoster },
       { id: 'm-race', node: raceCard },
       { id: 'm-agent-activity', node: agentActivityCard },
       { id: 'm-chatlink', node: <LinkCard href={`/dash/${session.id}/assistant`} label="Chat with Assistant" /> },
@@ -307,6 +319,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
           reviewsCollected={glance.reviewsCollected}
           hoursSaved={hero.hoursSaved}
           hideNeedsAttention={isDemo}
+          productName={isDemo ? FLOW_PRODUCT_NAME : undefined}
         />
         <HeroStrip
           {...hero}
@@ -332,7 +345,9 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       <div
         className="dash-mobile"
         data-testid={`view-${view}`}
-        style={{ display: 'grid', gap: 10 }}
+        // Demo only for now: an auto-sized column grows to its widest card, which
+        // pushed the banner's right-hand tiles off a phone screen.
+        style={{ display: 'grid', gap: 10, ...(isDemo ? { gridTemplateColumns: 'minmax(0, 1fr)' } : null) }}
       >
         {view === 'assistant' ? (
           <AssistantView sessionId={session.id} />
@@ -347,6 +362,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
                   reviewsCollected={glance.reviewsCollected}
                   hoursSaved={hero.hoursSaved}
                   hideNeedsAttention={isDemo}
+                  productName={isDemo ? FLOW_PRODUCT_NAME : undefined}
                   variant="mobile"
                   onSelectView={switchView}
                 />
@@ -374,6 +390,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       </div>
 
       <MobileNav view={view} onChange={switchView} />
+      {flowFocus && data.reactivation && <MoneySpotlight reactivation={data.reactivation} />}
     </main>
   );
 }

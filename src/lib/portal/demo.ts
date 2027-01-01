@@ -1,3 +1,5 @@
+import { FLOW_AGENT_NAMES } from '@/lib/demo-flow/names';
+
 // The shared, publicly viewable sample dashboard shown to waitlisted users.
 // is_demo=true session, seeded with sample data. requireDashAccess treats it
 // as public, so any authed (or even anonymous) visitor can view it.
@@ -22,8 +24,8 @@ export function resolveSessionId(sessionId: string): string {
 // is always live and needs no row. Used only when the session is is_demo AND
 // has no contact_id (see app/dash/[sessionId]/page.tsx).
 export const DEMO_CREW_CAPABILITIES: ReadonlyArray<{ key: string; label: string; status: string }> = [
-  { key: "first_responder", label: "First Responder", status: "live" },
-  { key: "cultivator", label: "Cultivator", status: "live" },
-  { key: "reactivator", label: "Reactivator", status: "live" },
-  { key: "reputation_builder", label: "Reputation Builder", status: "live" },
+  { key: "first_responder", label: FLOW_AGENT_NAMES.first_responder, status: "live" },
+  { key: "cultivator", label: FLOW_AGENT_NAMES.cultivator, status: "live" },
+  { key: "reactivator", label: FLOW_AGENT_NAMES.reactivator, status: "live" },
+  { key: "reputation_builder", label: FLOW_AGENT_NAMES.reputation_builder, status: "live" },
 ];

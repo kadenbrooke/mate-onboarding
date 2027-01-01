@@ -1,4 +1,6 @@
+'use client';
 import { Card } from '../Card';
+import { useHydrated } from '@/lib/useHydrated';
 import { peakBucketRange, type TimeBucket } from '@/lib/metrics/speed';
 import { brandVar, CARD_TRACK, CARD_MUTED, FONT_BODY, NUM_DISPLAY } from '@/lib/theme';
 
@@ -9,7 +11,11 @@ import { brandVar, CARD_TRACK, CARD_MUTED, FONT_BODY, NUM_DISPLAY } from '@/lib/
 
 const BAR_AREA_H = 56;
 
-export function DayClock({ buckets }: { buckets: TimeBucket[] }) {
+export function DayClock({ buckets: localBuckets }: { buckets: TimeBucket[] }) {
+  // Hours are the viewer's local ones; the server only knows UTC. Until the
+  // browser takes over, draw the empty clock with its headline hidden.
+  const hydrated = useHydrated();
+  const buckets = hydrated ? localBuckets : localBuckets.map(b => ({ ...b, count: 0 }));
   const max = Math.max(...buckets.map(b => b.count), 1);
   const peakRange = peakBucketRange(buckets);
 
@@ -21,7 +27,7 @@ export function DayClock({ buckets }: { buckets: TimeBucket[] }) {
           <span style={{ fontFamily: FONT_BODY, fontSize: 11, color: CARD_MUTED }}>busiest window</span>
         </div>
       ) : (
-        <div style={{ marginTop: 6, fontSize: 12, color: CARD_MUTED, fontFamily: FONT_BODY }}>
+        <div style={{ marginTop: 6, fontSize: 12, color: CARD_MUTED, fontFamily: FONT_BODY, visibility: hydrated ? undefined : 'hidden' }}>
           no leads yet
         </div>
       )}

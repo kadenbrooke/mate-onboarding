@@ -17,6 +17,7 @@ import { DriverPill } from './DriverPill';
 import { ContactDots } from './ContactDots';
 import { DeleteLeadButton } from './DeleteLeadButton';
 import { leadIdentity } from './leadName';
+import { useHydrated } from '@/lib/useHydrated';
 import { normalizeHandler, toggleHandler, type HandlerState } from './driverToggle';
 
 // Stage toggle button styling. All three stages are always shown; the one the
@@ -42,8 +43,9 @@ function stageBtnStyle(kind: StageStatus, active: boolean, variant: 'desktop' | 
 const dollars = (cents: number | null) => cents == null ? '' : `$${Math.round(cents / 100).toLocaleString()}`;
 // Compact captured date, e.g. "Aug 5" -- matches RecoveredCard's short-date style.
 // Null/absent (legacy/demo rows) render as an em-free dash.
-const captured = (iso: string | null | undefined) =>
-  iso == null ? '-' : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+// The day depends on the viewer's timezone, so it is blank until hydrated.
+const captured = (iso: string | null | undefined, hydrated: boolean) =>
+  iso == null ? '-' : hydrated ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '\u00a0';
 
 const SPOTLIGHT_BG = 'color-mix(in srgb, var(--brand-primary, #e14d1a) 12%, transparent)';
 
@@ -68,6 +70,7 @@ export function LeadsTable({ leads, sessionId, spotlightId, initialSort, agentNa
   initialSort?: SortEntry[] | null;
 }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [rows, setRows] = useState(leads);
   const [query, setQuery] = useState('');
   // Per-lead driver in-flight + error state (keyed by lead id).
@@ -270,7 +273,7 @@ export function LeadsTable({ leads, sessionId, spotlightId, initialSort, agentNa
                   agentName={agentName}
                 />
               </td>
-              <td style={{ color: TEXT_MUTED, whiteSpace: 'nowrap' }}>{captured(l.created_at)}</td>
+              <td style={{ color: TEXT_MUTED, whiteSpace: 'nowrap' }}>{captured(l.created_at, hydrated)}</td>
               <td>
                 {/* Always-visible BOOKED|QUOTED|SERVICED toggle: the stage the
                     lead is at is filled (it doubles as the status indicator);
@@ -354,7 +357,7 @@ export function LeadsTable({ leads, sessionId, spotlightId, initialSort, agentNa
                   {l.source.replaceAll('_', ' ')}
                 </span>
                 {l.source === 'referral' && l.referrer_name && <> · via {l.referrer_name}</>}
-                {l.created_at && <>{' · '}{captured(l.created_at)}</>}
+                {l.created_at && <>{' · '}{captured(l.created_at, hydrated)}</>}
               </div>
               {/* Driver pill on its own line so it stays tappable without crowding the meta row */}
               <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
