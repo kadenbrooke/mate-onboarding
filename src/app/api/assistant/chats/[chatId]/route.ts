@@ -11,8 +11,8 @@ async function sessionForChat(chatId: string): Promise<string | null> {
 }
 
 // The public demo's visitors share one session and none of them signs in, so nothing
-// says whose chat this is: nobody reads one back, and nobody deletes one.
-const notOnTheDemo = () => NextResponse.json({ error: 'chat not found' }, { status: 404 });
+// says whose chat this is: nobody reads one back, and nobody deletes one. Both answer
+// exactly as they do for an id that does not exist.
 
 // GET /api/assistant/chats/[chatId]  -> messages, oldest first
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ chatId: string }> }) {
@@ -21,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ cha
   if (!sessionId) return NextResponse.json({ error: 'chat not found' }, { status: 404 });
   const denied = await assertAssistantAccess(sessionId);
   if (denied) return denied;
-  if (isDemoSessionId(sessionId)) return notOnTheDemo();
+  if (isDemoSessionId(sessionId)) return NextResponse.json({ error: 'chat not found' }, { status: 404 });
 
   const supabase = createServiceClient();
   const { data, error } = await supabase
@@ -42,7 +42,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   if (!sessionId) return NextResponse.json({ ok: true });
   const denied = await assertAssistantAccess(sessionId);
   if (denied) return denied;
-  if (isDemoSessionId(sessionId)) return notOnTheDemo();
+  if (isDemoSessionId(sessionId)) return NextResponse.json({ ok: true });
 
   const supabase = createServiceClient();
   const { error } = await supabase.from('assistant_chats').delete().eq('id', chatId);

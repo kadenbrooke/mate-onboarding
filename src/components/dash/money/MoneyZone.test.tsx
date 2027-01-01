@@ -174,4 +174,22 @@ describe('MoneyZone', () => {
       });
     });
   });
+
+  describe('on the public demo, which names the period', () => {
+    const on = (dates: Partial<MoneyTotals>) => { render(<MoneyZone money={{ ...totals, ...dates }} namePeriod />); };
+
+    it('does not pass a month in progress off as a whole one', () => {
+      on({ period: '2027-01', period_start: '2027-01-01', period_end: '2027-01-05', date_pulled: '2027-01-05' });
+      expect(screen.getByText('REVENUE · JANUARY 2027 SO FAR')).toBeInTheDocument();
+      expect(screen.getByText(/^January 2027 so far · from QuickBooks/)).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: /^Collected in January 2027 so far / })).toBeInTheDocument();
+    });
+
+    it('does not call last month "this month"', () => {
+      on({ period: '2026-12', period_start: '2026-12-01', period_end: '2026-12-31', date_pulled: '2027-01-01' });
+      expect(screen.getByText('REVENUE · DECEMBER 2026')).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: /^Collected in December 2026 / })).toBeInTheDocument();
+      expect(screen.queryByRole('img', { name: /this month/ })).toBeNull();
+    });
+  });
 });

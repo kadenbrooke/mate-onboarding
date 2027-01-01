@@ -4,7 +4,10 @@ import { NextRequest } from 'next/server';
 
 // Fake session data only. The gate is mocked; onboarding-gate.test.ts covers its rules.
 const h = vi.hoisted(() => ({ gate: vi.fn(), reads: [] as string[], writes: [] as unknown[] }));
-vi.mock('@/lib/portal/onboarding-gate', () => ({ checkOnboardingAccess: (_req: Request, id: string) => h.gate(id) }));
+vi.mock('@/lib/portal/onboarding-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/portal/onboarding-gate')>()),
+  checkOnboardingAccess: (_req: Request, id: string) => h.gate(id),
+}));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'u1' } } }) } }) }));
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
@@ -25,6 +28,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { GET, PATCH } from './route';
+import { DEMO_SESSION_ID } from '@/lib/portal/demo';
 
 const OWN = 'aaaaaaaa-0000-4000-8000-000000000001';
 const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -38,6 +42,14 @@ beforeEach(() => {
 });
 
 describe('GET /api/session', () => {
+  it.each([DEMO_SESSION_ID, DEMO_SESSION_ID.toUpperCase()])('refuses the public demo (%s) before reading it', async id => {
+    h.gate.mockResolvedValue({ ok: true, access: 'demo' });
+    expect((await get(id)).status).toBe(403);
+    expect((await patch({ id, step: 'review', mate_name: 'x' })).status).toBe(403);
+    expect(h.reads).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
   it("refuses another tenant's session before reading it", async () => {
     h.gate.mockResolvedValue({ ok: false, status: 403, error: 'Not your dashboard.' });
     const res = await get(OTHER);

@@ -8,6 +8,7 @@ import { recoveredDailySeries, recoveredWowDeltaCents } from '@/lib/metrics/reco
 import { SectionCard } from './Card';
 import { HeroStrip } from './HeroStrip';
 import { MonthOverviewBanner } from './MonthOverviewBanner';
+import { isDemoSessionId } from '@/lib/portal/demo';
 import { countTrailing, monthOverview } from '@/lib/metrics/monthOverview';
 import { MobileNav, type MobileView } from './MobileNav';
 import { useDashEditing } from '@/lib/dashEditing';
@@ -132,17 +133,19 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
     minutesPerAction: 5,
   });
   const series = heroSeries(leads, data.events, { minutesPerAction: 5 });
-  const overview = monthOverview(leads, data.events, undefined, isDemo ? DEMO_WINDOW_DAYS : undefined);
+  // What only the one public demo shows differently. `isDemo` covers any is_demo session.
+  const isPublicDemo = isDemo && isDemoSessionId(session.id);
+  const overview = monthOverview(leads, data.events, undefined, isPublicDemo ? DEMO_WINDOW_DAYS : undefined);
   // The demo's banner says "Last 30 days", so its reviews are counted over them too.
   // The demo loads its whole last 30 days of activity for the Agent activity card; the strip keeps to 50.
-  const tickerEvents = isDemo ? data.events.slice(0, 50) : data.events;
-  const reviewsCollected = isDemo ? countTrailing(data.reviews, DEMO_WINDOW_DAYS) : glance.reviewsCollected;
+  const tickerEvents = isPublicDemo ? data.events.slice(0, 50) : data.events;
+  const reviewsCollected = isPublicDemo ? countTrailing(data.reviews, DEMO_WINDOW_DAYS) : glance.reviewsCollected;
   // Daily cumulative series + WoW dollar delta for the Mercury-style dark card.
   // Demo only: its newest leads are still open or booked by design, so a week is
   // always behind the one before it. It shows what the drawn 30 days brought in.
   const recovered = {
-    points: recoveredDailySeries(leads),
-    ...(isDemo
+    points: recoveredDailySeries(leads, 30, undefined, isPublicDemo),
+    ...(isPublicDemo
       ? { deltaCents: overview.revenueEarned.value, deltaLabel: `in ${DEMO_WINDOW_DAYS} days` }
       : { deltaCents: recoveredWowDeltaCents(leads) }),
   };
@@ -156,7 +159,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   const followUpName = isDemo ? FLOW_AGENT_NAMES.reactivator : 'Follow-up engine';
 
   // Calendar zone
-  const calendarZone = <BookedCalendar appointments={data.appointments} rolling={isDemo} />;
+  const calendarZone = <BookedCalendar appointments={data.appointments} rolling={isPublicDemo} />;
 
   // Follow-up zone
   const followUpZone = <FollowUpZone reactivation={data.reactivation} wins={data.wins} name={followUpName} />;
@@ -168,7 +171,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   const adPerformanceZone = <AdPerformanceZone ads={data.ads} />;
 
   // Money zone (QuickBooks revenue, collections, receivables)
-  const moneyZone = <MoneyZone money={data.money} namePeriod={isDemo} />;
+  const moneyZone = <MoneyZone money={data.money} namePeriod={isPublicDemo} />;
 
   // Setup completion checklist: counts connected gated zones. Replaces the
   // former placeholder stub.
@@ -197,7 +200,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // on the HOT RIGHT NOW card since the 2026-07 merge).
   const leadFlowZone = (
     <div style={{ display: 'grid', gap: 10 }}>
-      <TrendCard leads={leads} trailing={isDemo} />
+      <TrendCard leads={leads} trailing={isPublicDemo} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <HotLeads leads={leads} sessionId={session.id} optedOutPhones={optedOutPhones} optedOutReadAvailable={optedOutReadAvailable} />
         <SourceDonut leads={leads} />
@@ -214,7 +217,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // remain the IconRail scroll anchors.
   const movableCards: MovableCard[] = [
     { id: 'zone-calendar', x: 0, y: 0, w: 12, node: (
-      <SectionCard title="Calendar" locked={lockFor('zone-calendar')}><BookedCalendar appointments={data.appointments} showLabel={false} wide rolling={isDemo} /></SectionCard>
+      <SectionCard title="Calendar" locked={lockFor('zone-calendar')}><BookedCalendar appointments={data.appointments} showLabel={false} wide rolling={isPublicDemo} /></SectionCard>
     ) },
     { id: 'zone-leadflow', x: 0, y: 1, w: 6, node: (
       <SectionCard title="Lead flow">{leadFlowZone}</SectionCard>
@@ -258,7 +261,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       </SectionCard>
     ) },
     { id: 'zone-money', x: 0, y: 4, w: 6, node: (
-      <SectionCard title="Revenue" locked={lockFor('zone-money')}><MoneyZone money={data.money} showLabel={false} namePeriod={isDemo} /></SectionCard>
+      <SectionCard title="Revenue" locked={lockFor('zone-money')}><MoneyZone money={data.money} showLabel={false} namePeriod={isPublicDemo} /></SectionCard>
     ) },
     // Setup checklist: always visible (never gated -- it is the thing that tells
     // the client what to unlock). Full-width row at the bottom of the grid. Its
@@ -284,7 +287,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
     // card (TrendCard) instead -- see JourneyRiver.tsx, still in the tree
     // in case it comes back.
     leads: [
-      { id: 'm-trend', node: <TrendCard leads={leads} trailing={isDemo} /> },
+      { id: 'm-trend', node: <TrendCard leads={leads} trailing={isPublicDemo} /> },
       { id: 'm-leadslink', node: <LinkCard href={`/dash/${session.id}/pipeline`} label="Open full pipeline table" /> },
       { id: 'm-source', node: <SourceDonut leads={leads} /> },
       { id: 'm-referrals', node: <ReferralAttribution leads={leads} /> },

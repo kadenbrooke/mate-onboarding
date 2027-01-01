@@ -5,7 +5,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // answers ok:false, so an allowed request ends at 503 right after the gate and
 // the session read, which proves it got that far.
 const gate = vi.fn();
-vi.mock('@/lib/portal/onboarding-gate', () => ({ checkOnboardingAccess: (_req: Request, id: string) => gate(id) }));
+vi.mock('@/lib/portal/onboarding-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/portal/onboarding-gate')>()),
+  checkOnboardingAccess: (_req: Request, id: string) => gate(id),
+}));
 const model = vi.fn(() => ({ ok: false, detail: 'test' }));
 vi.mock('@/lib/demo/portkeyModel', () => ({ portkeyLanguageModel: () => model() }));
 const sessionReads = vi.fn();
@@ -25,6 +28,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { POST } from './route';
+import { DEMO_SESSION_ID } from '@/lib/portal/demo';
 import { signSession } from '@/lib/session-cookie';
 
 const OWN = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -41,6 +45,13 @@ beforeEach(() => {
 });
 
 describe('POST /api/mate authorization', () => {
+  it.each([DEMO_SESSION_ID, DEMO_SESSION_ID.toUpperCase()])('refuses the public demo (%s) before reading it', async id => {
+    gate.mockResolvedValue({ ok: true, access: 'demo' });
+    expect((await send({ sessionId: id, message: 'hi' })).status).toBe(403);
+    expect(sessionReads).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+  });
+
   it("refuses another tenant's session before reading it or building a model", async () => {
     gate.mockResolvedValue({ ok: false, status: 403, error: 'Not your dashboard.' });
     const res = await send({ sessionId: OTHER, message: 'hi' });

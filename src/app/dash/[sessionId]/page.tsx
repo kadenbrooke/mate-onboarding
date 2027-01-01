@@ -38,7 +38,8 @@ export default async function DashPage({ params, searchParams }: {
   const isDemo = session.is_demo === true;
   // The public demo's contact is our own company's CRM row, so nothing on this
   // page reads it: not its capabilities, not its retainer.
-  const contactId = isDemo && isDemoSessionId(sessionId) ? null : session.contact_id as string | null;
+  const isPublicDemo = isDemo && isDemoSessionId(sessionId);
+  const contactId = isPublicDemo ? null : session.contact_id as string | null;
 
   // Leads + all Plan-2 zone data in parallel
   const [
@@ -75,7 +76,7 @@ export default async function DashPage({ params, searchParams }: {
       .order('created_at', { ascending: false })
       // The demo's Agent activity card stands next to "240 texted", so it gets every
       // event of its 30 days (about 520), not the newest 50.
-      .limit(isDemo ? 700 : 50),
+      .limit(isPublicDemo ? 700 : 50),
     supabase
       .from('client_appointments')
       .select('id, customer_name, service, price_cents, starts_at')

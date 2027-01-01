@@ -3,7 +3,7 @@ import { useState, useEffect, useId } from 'react';
 import { Card } from '../Card';
 import { CalendarBlank } from '@phosphor-icons/react';
 import {
-  weekBars, monthBuckets, yearBuckets, customBuckets,
+  weekBars, monthBuckets, yearBuckets, customBuckets, trailingBuckets,
   outcomesInPeriod, outcomesInRange, PIPELINE_STATUSES,
   type Range as PeriodRange,
 } from '@/lib/metrics/leads';
@@ -248,7 +248,7 @@ export function TrendCard({ leads, trailing = false }: {
     const [days, label] = TRAILING[chip];
     // With a time, a date string is read as local. Without one it is read as UTC.
     const day = (ago: number) => `${toDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago))}T00:00:00`;
-    const built = customBuckets(leads, day(days - 1), day(0));
+    const built = trailingBuckets(leads, days, now);
     series = built.counts;
     labels = built.labels;
     mode = chip === 'WEEK' ? 'bars' : 'line';

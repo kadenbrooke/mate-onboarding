@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { streamText, tool } from "ai"
 import { z } from "zod"
 import { portkeyLanguageModel } from "@/lib/demo/portkeyModel"
-import { checkOnboardingAccess } from "@/lib/portal/onboarding-gate"
+import { isDemoSessionId } from "@/lib/portal/demo"
+import { checkOnboardingAccess, DEMO_REFUSED } from "@/lib/portal/onboarding-gate"
 import { createServiceClient } from "@/lib/supabase/service"
 import { mateSystemPrompt, type ResearchedCompany } from "@/lib/mate/system-prompt"
 import {
@@ -48,7 +49,8 @@ export async function POST(req: Request) {
   // Authorize THIS session before anything reads it: a member, internal user or
   // demo session, or the signed-in creator holding its signed cookie. Knowing
   // the id is not enough, or another tenant's profile would reach the model.
-  const access = await checkOnboardingAccess(req, sessionId)
+  // The public demo never onboards, and its contact is our own company.
+  const access = isDemoSessionId(sessionId) ? DEMO_REFUSED : await checkOnboardingAccess(req, sessionId)
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status })
   }

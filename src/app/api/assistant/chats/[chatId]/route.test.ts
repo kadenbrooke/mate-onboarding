@@ -66,13 +66,15 @@ describe('DELETE /api/assistant/chats/[chatId]', () => {
 // Anyone can open the demo and nobody signs in, so a chat id proves nothing here.
 describe('a chat from another visit to the public demo', () => {
   it.each([['a visitor', null], ['a signed-in client', USERS.memberA], ['an internal user', USERS.internal]] as const)(
-    'is neither read nor deleted by %s', async (_who, user) => {
+    'is neither read, deleted nor given away by %s', async (_who, user) => {
       h.user = user;
-      const read = await GET({} as never, ctx('chat-demo'));
-      expect(read.status).toBe(404);
-      expect(await read.text()).not.toContain('an earlier visit');
+      // The answer for a chat that exists is the answer for one that does not.
+      for (const call of [GET, DELETE]) {
+        const [real, missing] = await Promise.all(['chat-demo', 'no-such-chat'].map(id => call({} as never, ctx(id))));
+        expect(real.status).toBe(missing.status);
+        expect(await real.json()).toEqual(await missing.json());
+      }
       expect(h.db.reads.some(r => r.table === 'assistant_messages')).toBe(false);
-      expect((await DELETE({} as never, ctx('chat-demo'))).status).toBe(404);
       expect(h.db.writes).toEqual([]);
     });
 });

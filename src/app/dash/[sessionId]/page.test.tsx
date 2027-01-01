@@ -10,13 +10,14 @@ const { accessMock, serviceMock, controlServiceMock, dashboardProps } = vi.hoist
   dashboardProps: { value: null as Record<string, unknown> | null },
 }));
 
+const limits: number[] = [];
 function query(data: unknown = [], count: number | null = 0) {
   const result = { data, count, error: null };
   const chain: Record<string, unknown> = {
     select: () => chain,
     eq: () => chain,
     order: () => chain,
-    limit: () => chain,
+    limit: (n: number) => { limits.push(n); return chain; },
     is: () => chain,
     gte: () => chain,
     maybeSingle: async () => result,
@@ -160,6 +161,14 @@ describe('the public demo, whose session row is linked to our own company in the
     expect(props.session.monthlyRetainerCents).toBeNull();
     expect(read).not.toContain('client_capabilities');
     expect(controlServiceMock).not.toHaveBeenCalled();
+  });
+
+  it('loads a month of events for itself alone, not for any other demo session', async () => {
+    for (const [id, most] of [[DEMO_SESSION_ROW.id, true], ['fake-session', false]] as const) {
+      limits.length = 0;
+      await load(id, { ...DEMO_SESSION_ROW, id });
+      expect(limits.includes(700)).toBe(most);
+    }
   });
 
   it('leaves a client\'s own capability rows and retainer in charge', async () => {

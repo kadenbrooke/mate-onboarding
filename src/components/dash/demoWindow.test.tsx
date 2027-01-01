@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DashboardView } from './DashboardView';
 import { DashEditingProvider } from '@/lib/dashEditing';
 import { zoneLocks } from '@/lib/dash/locks';
-import type { Lead } from '@/lib/metrics/leads';
+import { DEMO_SESSION_ID } from '@/lib/portal/demo';
+import { trailingBuckets, type Lead } from '@/lib/metrics/leads';
+import { recoveredDailySeries } from '@/lib/metrics/recovered';
 import type { MoneyTotals } from '@/lib/metrics/money';
 
 // The demo's sample data is rebuilt around "now": one lead a day, and the newest ten days
@@ -20,12 +22,12 @@ const appointments = [-30, -12, -1, 0, 3, 40].map(d => ({
   id: `a${d}`, customer_name: 'Sample Person', service: 'Ants', price_cents: 10_000, starts_at: new Date(2027, 0, 1 + d, 9).toISOString(),
 }));
 const events = Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, agent: 'reactivator' as const, kind: 'outreach', message: `Texted ${i}`, created_at: daysAgo(i / 3) }));
-const money = { revenue_cents: 500_00, expenses_cents: 200_00, profit_cents: 300_00, collected_cents: 0, ar_cents: 0, invoices_outstanding: 0, period: '2026-12', period_start: '2026-12-01' } as unknown as MoneyTotals;
+const money = { revenue_cents: 500_00, expenses_cents: 200_00, profit_cents: 300_00, collected_cents: 0, ar_cents: 0, invoices_outstanding: 0, period: '2026-12', period_start: '2026-12-01', period_end: '2026-12-31', date_pulled: '2027-01-01' } as unknown as MoneyTotals;
 
-const show = (isDemo: boolean) => render(
+const show = (isDemo: boolean, id = isDemo ? DEMO_SESSION_ID : 's1') => render(
   <DashEditingProvider>
     <DashboardView
-      session={{ id: 's1', mate_name: 'Bramblecrest' }} leads={leads} isDemo={isDemo} glance={{ activeAgents: 5, reviewsCollected: 3 }}
+      session={{ id, mate_name: 'Bramblecrest' }} leads={leads} isDemo={isDemo} glance={{ activeAgents: 5, reviewsCollected: 3 }}
       locks={zoneLocks({ sessionId: 's1', collected: { google_connected: true }, agentEnabled: true, operatorPhone: '+18015550100', adsPresent: true, moneyPresent: true })}
       data={{ events, appointments, wins: [], reactivation: null, reputation: null, reviews, capabilities: [], incidents: [], weekActionCount: 0, missedCallCount: 0, ads: null, money }}
     />
@@ -75,13 +77,14 @@ describe('the first minutes of a month', () => {
   it('name the month on the demo\'s revenue card, and count all its activity but the strip\'s 50', () => {
     show(true);
     expect(screen.getAllByText(/^REVENUE · DECEMBER 2026$/).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('img', { name: /^Collected in December 2026 / }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/REVENUE · THIS MONTH/)).toBeNull();
     expect(screen.getAllByTestId('agent-bar-reactivator')[0].lastElementChild).toHaveTextContent(/^60$/);
     expect(screen.queryByText('Texted 55')).toBeNull();
   });
 
-  it('change nothing for a client: this month so far, and this week against the last', () => {
-    show(false);
+  it.each([['a client', false], ['any other demo session', true]])('change nothing for %s: this month so far, and this week against the last', (_who, isDemo) => {
+    show(isDemo, 's1');
     expect(screen.getAllByText('January').length).toBeGreaterThan(0);
     expect(screen.queryByText('Last 30 days')).toBeNull();
     expect(tile('NEW LEADS')).toMatch(/^NEW LEADS0/);
@@ -90,5 +93,42 @@ describe('the first minutes of a month', () => {
     expect(screen.getAllByText('this week').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/^REVENUE · THIS MONTH$/).length).toBeGreaterThan(0);
     for (const chip of screen.getAllByTestId('recovered-delta')) expect(chip).toHaveTextContent(/^\$400$/);
+  });
+});
+
+// Clocks went forward on Sunday March 14, so the day before this Monday had 23 hours.
+describe('the demo the day after a clock change', () => {
+  const zone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = 'America/Denver';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime('2027-03-15T18:00:00Z');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  });
+  const at = (day: number) => ({ status: 'serviced', quote_cents: 100, created_at: new Date(2027, 2, day, 12).toISOString() }) as unknown as Lead;
+
+  it('draws all seven days of the Leads card, each lead on its own', () => {
+    expect(new Date().getTimezoneOffset()).toBe(360); // the zone took
+    const { counts, labels } = trailingBuckets([at(8), at(9), at(13), at(14), at(14), at(15)], 7);
+    expect(labels).toEqual(['Mar 9', 'Mar 10', 'Mar 11', 'Mar 12', 'Mar 13', 'Mar 14', 'Mar 15']);
+    expect(counts).toEqual([1, 0, 0, 0, 1, 2, 1]);
+  });
+
+  it('draws them on the card itself', () => {
+    show(true);
+    const bars = screen.getAllByTestId('trend-bars')[0];
+    expect([...bars.querySelectorAll('[data-testid^="trend-bar-"]')].map(b => b.getAttribute('data-testid')))
+      .toEqual([9, 10, 11, 12, 13, 14, 15].map(d => `trend-bar-Mar ${d}`));
+  });
+
+  it('dates every point of the Recovered chart once, March 14 included', () => {
+    const points = recoveredDailySeries([at(13), at(14), at(14), at(15)], 30, new Date(), true);
+    const days = points.map(p => new Date(p.date).toDateString());
+    expect(new Set(days).size).toBe(30);
+    expect(days.slice(-3)).toEqual(['Sat Mar 13 2027', 'Sun Mar 14 2027', 'Mon Mar 15 2027']);
+    expect(points.slice(-4).map(p => p.cents)).toEqual([0, 100, 300, 400]);
   });
 });
