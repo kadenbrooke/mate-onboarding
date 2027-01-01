@@ -6,7 +6,8 @@ import {
 } from "@/lib/research/website"
 import { createServiceClient } from "@/lib/supabase/service"
 import { defaultMateName } from "@/lib/mate/name"
-import { checkOnboardingAccess } from "@/lib/portal/onboarding-gate"
+import { isDemoSessionId } from "@/lib/portal/demo"
+import { checkOnboardingAccess, DEMO_REFUSED } from "@/lib/portal/onboarding-gate"
 import { fetchSiteGuarded } from "@/lib/demo/fetch-site-guarded"
 import { allowAnonymousResearch } from "@/lib/research/rate-limit"
 
@@ -36,9 +37,10 @@ export async function POST(req: NextRequest) {
 
   // Saving the result writes that session's `collected` profile, so the caller
   // must be allowed to open it (checkOnboardingAccess). Checked before the
-  // scrape, so a refused caller costs nothing.
+  // scrape, so a refused caller costs nothing. The public demo is refused: its
+  // profile is what every visitor sees.
   if (sessionId) {
-    const access = await checkOnboardingAccess(req, sessionId)
+    const access = isDemoSessionId(sessionId) ? DEMO_REFUSED : await checkOnboardingAccess(req, sessionId)
     if (!access.ok) {
       return NextResponse.json({ error: access.error }, { status: access.status })
     }

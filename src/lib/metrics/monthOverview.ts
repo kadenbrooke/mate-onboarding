@@ -72,6 +72,13 @@ function monthBounds(now: Date) {
   return { start, prevStart, prevEnd };
 }
 
+/** The last `days` calendar days, today included (as the Leads card counts them), and
+ *  the same span just before. */
+function trailingBounds(now: Date, days: number) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
+  return { start, prevStart: new Date(2 * start.getTime() - now.getTime()), prevEnd: start };
+}
+
 function inRange(iso: string, start: Date, end: Date): boolean {
   const t = new Date(iso).getTime();
   return t >= start.getTime() && t < end.getTime();
@@ -90,8 +97,18 @@ function avgReplySeconds(leads: Lead[]): number {
     : 0;
 }
 
-export function monthOverview(leads: Lead[], events: ClientEvent[], now = new Date()): MonthOverview {
-  const { start, prevStart, prevEnd } = monthBounds(now);
+/** How many of these rows fall in the last `days` days. */
+export function countTrailing(rows: { created_at: string }[], days: number, now = new Date()): number {
+  const { start } = trailingBounds(now, days);
+  return rows.filter(r => inRange(r.created_at, start, now)).length;
+}
+
+/** `trailingDays` (the public demo only) looks at the last so many days instead of the
+ *  calendar month, which starts over near zero on every 1st, and is labelled so. */
+export function monthOverview(
+  leads: Lead[], events: ClientEvent[], now = new Date(), trailingDays?: number,
+): MonthOverview {
+  const { start, prevStart, prevEnd } = trailingDays ? trailingBounds(now, trailingDays) : monthBounds(now);
   // Two different clocks, on purpose:
   //   ARRIVAL cohort (created_at)  -- leads acquired, response time, quoted $,
   //                                   service rate: all questions about the
@@ -128,7 +145,7 @@ export function monthOverview(leads: Lead[], events: ClientEvent[], now = new Da
   const respPrevMonth = avgReplySeconds(prevMonth);
 
   return {
-    monthLabel: now.toLocaleDateString('en-US', { month: 'long' }),
+    monthLabel: trailingDays ? `Last ${trailingDays} days` : now.toLocaleDateString('en-US', { month: 'long' }),
     revenueEarned: { value: revenueEarnedCents, pct: pctChange(revenueEarnedCents, revenueEarnedPrevCents) },
     quotedThisMonthCents,
     serviceRatePct,

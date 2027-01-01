@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { createServiceClient } from "@/lib/supabase/service"
 import { maskCollectedForClient, isMaskedValue } from "@/lib/mate/mask"
-import { checkOnboardingAccess } from "@/lib/portal/onboarding-gate"
+import { isDemoSessionId } from "@/lib/portal/demo"
+import { checkOnboardingAccess, DEMO_REFUSED } from "@/lib/portal/onboarding-gate"
 
 /**
  * True when the request carries an authenticated Supabase user (SSR cookies).
@@ -105,7 +106,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing id" }, { status: 400 })
   }
 
-  const access = await checkOnboardingAccess(req, id)
+  // The public demo never onboards, and its contact is our own company.
+  const access = isDemoSessionId(id) ? DEMO_REFUSED : await checkOnboardingAccess(req, id)
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status })
   }
@@ -281,7 +283,8 @@ export async function PATCH(req: NextRequest) {
   // Authorize THIS session before any write: demo sessions stay anonymous for
   // the public Instant Demo flow; real ones need a member, an internal user, or
   // the signed-in creator holding its signed cookie (checkOnboardingAccess).
-  const access = await checkOnboardingAccess(req, id)
+  // The public demo never onboards, and its contact is our own company.
+  const access = isDemoSessionId(id) ? DEMO_REFUSED : await checkOnboardingAccess(req, id)
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status })
   }

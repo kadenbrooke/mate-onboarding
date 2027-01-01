@@ -5,7 +5,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const chatComplete = vi.fn<(opts: unknown) => Promise<string>>();
 vi.mock('@/lib/demo/portkey', () => ({ chatComplete: (opts: unknown) => chatComplete(opts) }));
 const gate = vi.fn();
-vi.mock('@/lib/portal/onboarding-gate', () => ({ checkOnboardingAccess: (_req: Request, id: string) => gate(id) }));
+vi.mock('@/lib/portal/onboarding-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/portal/onboarding-gate')>()),
+  checkOnboardingAccess: (_req: Request, id: string) => gate(id),
+}));
 const serviceReads = vi.fn();
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => (serviceReads(), {
@@ -23,6 +26,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { POST } from './route';
+import { DEMO_SESSION_ID } from '@/lib/portal/demo';
 
 const send = (body: unknown) =>
   POST(new Request('http://x/api/sandbox', { method: 'POST', body: JSON.stringify(body) }));
@@ -50,6 +54,13 @@ describe('POST /api/sandbox', () => {
       { role: 'assistant', content: 'Hello' },
       { role: 'user', content: 'how much for sealcoat' },
     ]);
+  });
+
+  it.each([DEMO_SESSION_ID, DEMO_SESSION_ID.toUpperCase()])('refuses the public demo (%s) before calling the model', async id => {
+    gate.mockResolvedValue({ ok: true, access: 'demo' });
+    expect((await send({ sessionId: id, message: 'hi' })).status).toBe(403);
+    expect(serviceReads).not.toHaveBeenCalled();
+    expect(chatComplete).not.toHaveBeenCalled();
   });
 
   it("refuses another tenant's session before reading it or calling the model", async () => {

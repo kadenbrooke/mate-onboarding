@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { chatComplete } from "@/lib/demo/portkey"
 import { createServiceClient } from "@/lib/supabase/service"
-import { checkOnboardingAccess } from "@/lib/portal/onboarding-gate"
+import { isDemoSessionId } from "@/lib/portal/demo"
+import { checkOnboardingAccess, DEMO_REFUSED } from "@/lib/portal/onboarding-gate"
 import { sandboxSystemPrompt } from "@/lib/mate/sandbox-agent"
 
 // POST /api/sandbox — the personalized in-browser reveal.
@@ -62,7 +63,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Missing or invalid message" }, { status: 400 })
   }
 
-  const access = await checkOnboardingAccess(req, sessionId)
+  // The public demo never uses the sandbox, and each reply is a paid model call.
+  const access = isDemoSessionId(sessionId) ? DEMO_REFUSED : await checkOnboardingAccess(req, sessionId)
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status })
   }

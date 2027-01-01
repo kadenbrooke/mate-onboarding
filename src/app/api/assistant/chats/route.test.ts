@@ -45,9 +45,24 @@ describe('GET /api/assistant/chats', () => {
     h.user = null;
     expect((await get(DEMO)).status).toBe(200);
   });
+  // Postgres takes a uuid in any of these spellings, so the fake holds the row under each.
+  it.each([DEMO, DEMO.toUpperCase(), `{${DEMO}}`, DEMO.replaceAll('-', '')])(
+    'never lists one demo visit\'s chats to the next (%s)', async id => {
+      h.user = null;
+      h.db.tables.onboarding_sessions.push({ id, is_demo: true });
+      h.db.tables.assistant_chats.push({ id: 'chat-demo', session_id: id, title: 'an earlier visit', updated_at: 'now' });
+      const res = await get(id);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ chats: [] });
+    });
 });
 
 describe('POST /api/assistant/chats', () => {
+  it('still starts a chat for a demo visitor', async () => {
+    h.user = null;
+    expect((await post({ session_id: DEMO })).status).toBe(200);
+    expect(h.db.writes).toEqual([expect.objectContaining({ table: 'assistant_chats', op: 'insert', values: { session_id: DEMO } })]);
+  });
   it('401s an anonymous caller', async () => {
     h.user = null;
     expect((await post({ session_id: TENANT_A })).status).toBe(401);

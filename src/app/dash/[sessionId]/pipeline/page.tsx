@@ -15,7 +15,7 @@ import { BG_CARD, CARD_SHADOW, TEXT_DARK, FONT_BODY } from '@/lib/theme';
 import { canUseLeadSnapshot } from '@/lib/leads/capability';
 import { fetchLiveScores, mergeLiveScores, type LiveScoreQuery } from '@/lib/leads/liveScores';
 import { requireDashAccess } from '@/lib/portal/dash-gate';
-import { resolveSessionId } from '@/lib/portal/demo';
+import { isDemoSessionId, resolveSessionId } from '@/lib/portal/demo';
 import { BackLink } from '@/components/dash/chrome/BackLink';
 import { MobileNav } from '@/components/dash/MobileNav';
 import { agentDisplayNameForSession } from '@/lib/agent/displayName';
@@ -43,8 +43,9 @@ export default async function PipelinePage({ params, searchParams }: {
   if (!session) notFound();
   // Lead Snapshot (DEL-38) is capability gated per client; the "Add lead"
   // action only exists for a client whose row is live. client_capabilities is
-  // anchored on contact_id, not session_id.
-  const { data: caps } = session.contact_id
+  // anchored on contact_id, not session_id. The public demo's contact is our own
+  // company, so it is not read.
+  const { data: caps } = session.contact_id && !(access === 'demo' && isDemoSessionId(sessionId))
     ? await supabase.from('client_capabilities').select('capability_key, status').eq('contact_id', session.contact_id as string)
     : { data: [] };
   const canAddLead = canUseLeadSnapshot(caps, access);

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readTenancy } from '@/lib/supabase/tenancy';
+import { DEMO_CREW_CAPABILITIES } from '@/lib/portal/demo';
+import { DEMO_CONTACT_CAPABILITIES, DEMO_SESSION_ROW } from '@/test/fakeSupabase';
 
 const { accessMock, serviceMock, controlServiceMock, dashboardProps } = vi.hoisted(() => ({
   accessMock: vi.fn(),
@@ -8,13 +10,14 @@ const { accessMock, serviceMock, controlServiceMock, dashboardProps } = vi.hoist
   dashboardProps: { value: null as Record<string, unknown> | null },
 }));
 
+const limits: number[] = [];
 function query(data: unknown = [], count: number | null = 0) {
   const result = { data, count, error: null };
   const chain: Record<string, unknown> = {
     select: () => chain,
     eq: () => chain,
     order: () => chain,
-    limit: () => chain,
+    limit: (n: number) => { limits.push(n); return chain; },
     is: () => chain,
     gte: () => chain,
     maybeSingle: async () => result,
@@ -132,6 +135,46 @@ describe('dash page opened from the sales demo (?flow=1)', () => {
     } finally {
       Object.assign(session, { is_demo: false });
     }
+  });
+});
+
+describe('the public demo, whose session row is linked to our own company in the CRM', () => {
+  const load = async (sessionId: string, row: Record<string, unknown>) => {
+    const read: string[] = [];
+    serviceMock.mockReturnValueOnce({ from: (table: string) => {
+      read.push(table);
+      return query(table === 'onboarding_sessions' ? row : table === 'client_capabilities' ? DEMO_CONTACT_CAPABILITIES : []);
+    } });
+    accessMock.mockResolvedValue('demo');
+    controlServiceMock.mockClear();
+    const { props } = await DashPage({ params: Promise.resolve({ sessionId }) }) as unknown as {
+      props: { data: { capabilities: { key: string; label: string; status: string }[] }; session: Record<string, unknown> };
+    };
+    return { props, read };
+  };
+
+  it.each(['demo', DEMO_SESSION_ROW.id])('has all five agents live at /dash/%s and never reads that contact', async id => {
+    const { activeAgentCount } = await vi.importActual<typeof import('@/lib/metrics/crew')>('@/lib/metrics/crew');
+    const { props, read } = await load(id, DEMO_SESSION_ROW);
+    expect(props.data.capabilities).toEqual(DEMO_CREW_CAPABILITIES);
+    expect(activeAgentCount(props.data.capabilities)).toBe(5);
+    expect(props.session.monthlyRetainerCents).toBeNull();
+    expect(read).not.toContain('client_capabilities');
+    expect(controlServiceMock).not.toHaveBeenCalled();
+  });
+
+  it('loads a month of events for itself alone, not for any other demo session', async () => {
+    for (const [id, most] of [[DEMO_SESSION_ROW.id, true], ['fake-session', false]] as const) {
+      limits.length = 0;
+      await load(id, { ...DEMO_SESSION_ROW, id });
+      expect(limits.includes(700)).toBe(most);
+    }
+  });
+
+  it('leaves a client\'s own capability rows and retainer in charge', async () => {
+    const { props } = await load('fake-session', { ...DEMO_SESSION_ROW, id: 'fake-session', is_demo: false });
+    expect(props.data.capabilities).toEqual(DEMO_CONTACT_CAPABILITIES.map(c => ({ key: c.capability_key, label: c.label, status: c.status })));
+    expect(props.session.monthlyRetainerCents).toBe(250000);
   });
 });
 

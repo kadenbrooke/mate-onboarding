@@ -311,6 +311,23 @@ export function customBuckets(leads: Lead[], startISO: string, endISO: string):
   return { counts, labels };
 }
 
+/** Buckets for the last `days` calendar days, today included: daily up to 31, weekly
+ *  beyond. Counts days, not 24-hour spans, so a clock change moves nothing. */
+export function trailingBuckets(leads: Lead[], days: number, now = new Date()):
+  { counts: number[]; labels: string[] } {
+  const dayNumber = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  const first = dayNumber(now) - days + 1;
+  const step = days <= 31 ? 1 : 7;
+  const counts = Array<number>(Math.ceil(days / step)).fill(0);
+  for (const l of leads) {
+    const day = dayNumber(new Date(l.created_at)) - first;
+    if (day >= 0 && day < days) counts[Math.floor(day / step)]++;
+  }
+  const labels = counts.map((_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1 + i * step)
+    .toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+  return { counts, labels };
+}
+
 function tallyOutcomes(rows: Lead[]) {
   return {
     open: rows.filter(l => l.status === 'open').length,

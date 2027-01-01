@@ -17,7 +17,7 @@ export function HeroStrip({ recoveredCents, roiMultiple, recovered, leads, agent
   /** null when the client's monthly retainer is unknown: no retainer, no ROI. */
   recoveredCents: number; roiMultiple: number | null; hoursSaved?: number; actions?: number;
   series?: HeroStripSeries;
-  recovered: { points: DailyPoint[]; deltaCents: number };
+  recovered: { points: DailyPoint[]; deltaCents: number; deltaLabel?: string };
   leads: Lead[];
   /** Agent-live instant for the manual/automated split window. */
   agentLiveAt?: string | null;
@@ -38,6 +38,7 @@ export function HeroStrip({ recoveredCents, roiMultiple, recovered, leads, agent
         totalCents={recoveredCents}
         roiMultiple={roiMultiple}
         deltaCents={recovered.deltaCents}
+        deltaLabel={recovered.deltaLabel}
         points={recovered.points}
       />
       <div className="hero-split" style={{ flex: 1, minWidth: 260, display: 'flex' }}>

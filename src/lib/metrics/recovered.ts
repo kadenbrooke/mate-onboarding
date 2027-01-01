@@ -25,10 +25,18 @@ function dayStart(d: Date): number {
  *
  * Days are keyed by when the job was serviced (revenueAt), not when the lead
  * arrived, so a win lands on the day it was actually earned.
+ *
+ * `calendarDays` (the public demo only) steps by calendar day. Without it a day is 24
+ * hours, so for a month after a clock change the points before it are dated a day off.
  */
-export function recoveredDailySeries(leads: Lead[], days = 30, now = new Date()): DailyPoint[] {
+export function recoveredDailySeries(
+  leads: Lead[], days = 30, now = new Date(), calendarDays = false,
+): DailyPoint[] {
   const todayStart = dayStart(now);
-  const windowStart = todayStart - (days - 1) * DAY_MS;
+  const dayAt = (i: number) => calendarDays
+    ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1 + i).getTime()
+    : todayStart - (days - 1 - i) * DAY_MS;
+  const windowStart = dayAt(0);
 
   let base = 0;
   const perDay = Array<number>(days).fill(0);
@@ -44,7 +52,7 @@ export function recoveredDailySeries(leads: Lead[], days = 30, now = new Date())
   let cum = base;
   for (let i = 0; i < days; i++) {
     cum += perDay[i];
-    points.push({ date: new Date(windowStart + i * DAY_MS).toISOString(), cents: cum });
+    points.push({ date: new Date(dayAt(i)).toISOString(), cents: cum });
   }
   return points;
 }

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { refuseIfWritesDisabled } from '@/lib/supabase/write-gate';
 import { assertAssistantAccess } from '@/lib/assistant/access';
+import { isDemoSessionId } from '@/lib/portal/demo';
 
 // GET /api/assistant/chats?session_id=...  -> list chats for the session
 export async function GET(request: NextRequest) {
@@ -9,6 +10,9 @@ export async function GET(request: NextRequest) {
   if (!sessionId) return NextResponse.json({ error: 'session_id required' }, { status: 400 });
   const denied = await assertAssistantAccess(sessionId);
   if (denied) return denied;
+  // Every visitor shares the public demo's session, so its list would show one
+  // visitor's questions to the next. A chat lives as long as the page that holds its id.
+  if (isDemoSessionId(sessionId)) return NextResponse.json({ chats: [] });
 
   const supabase = createServiceClient();
   const { data, error } = await supabase

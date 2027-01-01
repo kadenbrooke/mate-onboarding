@@ -3,9 +3,10 @@ import { changeLeadStatus } from '@/lib/leads/change-status';
 import { refuseIfWritesDisabled } from '@/lib/supabase/write-gate';
 import { PIPELINE_STATUSES, type LeadStatus } from '@/lib/metrics/leads';
 import { checkLeadApiAccess } from '@/lib/portal/lead-gate';
+import { isDemoSessionId } from '@/lib/portal/demo';
 
 // The caller must hold access to the lead's tenant (membership / internal);
-// demo sessions stay open for the public Instant Demo flow. The tenant is the
+// the shared public demo is refused. The tenant is the
 // lead row's session, never the body's session_id.
 // status_updated_at is stamped by DB trigger trg_client_leads_status_ts.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -20,6 +21,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const gate = await checkLeadApiAccess(id, body.session_id);
   if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status });
+  // Every visitor shares the public demo's leads, so changes are not saved there.
+  if (isDemoSessionId(gate.lead.session_id)) return NextResponse.json({ error: 'Not available on the public demo.' }, { status: 403 });
 
   const result = await changeLeadStatus(gate.lead, body.status as LeadStatus);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });

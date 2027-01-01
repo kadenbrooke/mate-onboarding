@@ -145,6 +145,17 @@ describe('POST /api/assistant/chat', () => {
     expect(portkeyChatStream).not.toHaveBeenCalled();
   });
 
+  it('keeps a demo visitor\'s own conversation going: the page sends its chat id, the server has the rest', async () => {
+    h.db.tables.assistant_messages.push(
+      { chat_id: 'chat-demo', role: 'user', content: 'How are my leads?' },
+      { chat_id: 'chat-demo', role: 'assistant', content: 'Good.' },
+    );
+    await send(DEMO, 'chat-demo');
+    expect(portkeyChatStream).toHaveBeenCalledWith(expect.objectContaining({ messages: [
+      { role: 'user', content: 'How are my leads?' }, { role: 'assistant', content: 'Good.' }, { role: 'user', content: 'hi' },
+    ] }));
+  });
+
   // The Gemini key is picked from sessionId (lib/demo/geminiKey). TENANT_A is
   // J&C's session id, which is mapped to its own key.
   describe('Gemini key tenant', () => {

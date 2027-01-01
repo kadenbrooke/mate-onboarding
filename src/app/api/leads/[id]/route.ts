@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { refuseIfWritesDisabled } from '@/lib/supabase/write-gate';
 import { checkDashApiAccess } from '@/lib/portal/api-gate';
+import { isDemoSessionId } from '@/lib/portal/demo';
 
 // Hard-delete a lead from the pipeline. Destructive and irreversible, so the
 // caller must actually hold access to the session (membership / internal /
@@ -14,6 +15,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const { id } = await params;
   const sessionId = new URL(request.url).searchParams.get('session_id');
   if (!sessionId) return NextResponse.json({ error: 'session_id required' }, { status: 400 });
+  // Every visitor shares the public demo's leads, so nobody deletes one.
+  if (isDemoSessionId(sessionId)) return NextResponse.json({ error: 'Not available on the public demo.' }, { status: 403 });
 
   const verdict = await checkDashApiAccess(sessionId);
   if (!verdict.ok) return NextResponse.json({ error: verdict.error }, { status: verdict.status });

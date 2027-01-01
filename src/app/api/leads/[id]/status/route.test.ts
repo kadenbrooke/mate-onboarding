@@ -16,6 +16,8 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { PATCH } from './route';
 
+const OTHER_DEMO = 'eeeeeeee-0000-4000-8000-000000000005';
+
 const req = (body: unknown) => new Request('http://x', {
   method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
 });
@@ -58,9 +60,21 @@ describe('PATCH /api/leads/[id]/status', () => {
     expect(h.db.writes).toEqual([{ table: 'client_leads', op: 'update', values: { status: 'quoted' }, filters: [['id', 'lead-a'], ['session_id', TENANT_A]] }]);
   });
 
-  it('keeps demo sessions open for the public Instant Demo flow', async () => {
+  it('saves nothing on the public demo, signed in or not', async () => {
+    for (const user of [null, USERS.internal]) {
+      h.user = user;
+      expect((await call('lead-demo', { status: 'serviced', session_id: DEMO })).status).toBe(403);
+      expect((await call('lead-demo', { status: 'serviced' })).status).toBe(403);
+    }
+    expect(h.db.writes).toEqual([]);
+  });
+
+  it('leaves any other demo session as it was', async () => {
     h.user = null;
-    expect((await call('lead-demo', { status: 'serviced', session_id: DEMO })).status).toBe(200);
+    h.db.tables.onboarding_sessions.push({ id: OTHER_DEMO, is_demo: true });
+    h.db.tables.client_leads.push({ id: 'lead-other-demo', session_id: OTHER_DEMO });
+    expect((await call('lead-other-demo', { status: 'serviced' })).status).toBe(200);
+    expect(h.db.writes).toHaveLength(1);
   });
 
   it('404s an unknown lead', async () => {

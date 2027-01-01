@@ -21,9 +21,12 @@ import { brandVar, FREE_GREEN, LOST_BROWN, CARD_MUTED, NUM_DISPLAY, FONT_BODY } 
 // Read-only by construction: the pull only ever GETs from QBO. This card never
 // writes anything back.
 
-export function MoneyZone({ money, showLabel = true }: {
+export function MoneyZone({ money, showLabel = true, namePeriod = false }: {
   money: MoneyTotals | null;
   showLabel?: boolean;
+  /** Say which month the card covers, and whether it is over (the public demo, which
+   *  shows last month in full until the 5th and then this month so far). */
+  namePeriod?: boolean;
 }) {
   const label = showLabel ? 'REVENUE' : undefined;
 
@@ -37,6 +40,9 @@ export function MoneyZone({ money, showLabel = true }: {
     );
   }
 
+  // Pulled after its last day, the month is complete.
+  const monthOver = money.period_end != null && money.date_pulled > money.period_end;
+  const period = moneyPeriodLabel(money) + (namePeriod && !monthOver ? ' so far' : '');
   const hasExpenses = money.expenses_cents > 0;
   const profitColor = money.profit_cents >= 0 ? FREE_GREEN : LOST_BROWN;
   const invoiceSub = money.invoices_outstanding > 0
@@ -51,7 +57,7 @@ export function MoneyZone({ money, showLabel = true }: {
           {moneyShort(money.revenue_cents)}
         </div>
         <div style={{ fontSize: 10, letterSpacing: 1.2, color: CARD_MUTED, fontFamily: FONT_BODY, fontWeight: 600 }}>
-          REVENUE &middot; THIS MONTH
+          REVENUE &middot; {namePeriod ? period.toUpperCase() : 'THIS MONTH'}
         </div>
       </div>
 
@@ -83,12 +89,12 @@ export function MoneyZone({ money, showLabel = true }: {
             { key: 'ar', label: 'OUTSTANDING', value: money.ar_cents, display: moneyShort(money.ar_cents), color: brandVar, sub: invoiceSub, legendSub: invoiceSub },
           ]}
           center={{ label: 'COLLECTED', display: moneyShort(money.collected_cents), color: FREE_GREEN }}
-          ariaLabel={`Collected this month ${moneyShort(money.collected_cents)} versus outstanding receivables ${moneyShort(money.ar_cents)}`}
+          ariaLabel={`Collected ${namePeriod ? `in ${period}` : 'this month'} ${moneyShort(money.collected_cents)} versus outstanding receivables ${moneyShort(money.ar_cents)}`}
         />
       </div>
 
       <div style={{ marginTop: 12, fontSize: 9.5, letterSpacing: 0.5, color: CARD_MUTED, fontFamily: FONT_BODY, textAlign: 'center' }}>
-        {moneyPeriodLabel(money)} &middot; from QuickBooks &middot; updated {money.date_pulled}
+        {period} &middot; from QuickBooks &middot; updated {money.date_pulled}
       </div>
     </Card>
   );

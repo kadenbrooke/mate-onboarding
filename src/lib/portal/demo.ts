@@ -17,12 +17,19 @@ export function resolveSessionId(sessionId: string): string {
   return sessionId === DEMO_ALIAS ? DEMO_SESSION_ID : sessionId;
 }
 
+/** Whether an id names the public demo however it is spelled: Postgres reads a uuid in
+ *  any case, with or without braces and dashes, so a plain === would miss some. */
+export function isDemoSessionId(id: string): boolean {
+  return id.replace(/[^0-9a-f]/gi, "").toLowerCase() === DEMO_SESSION_ID.replaceAll("-", "");
+}
+
 // The demo business runs the whole Auto Mate 5 crew. A real client's crew comes
-// from client_capabilities, which is keyed on a CRM contact; the demo session
-// has no contact and must never get one (the CRM is our real customer list), so
-// its four capability-backed agents are declared here instead. Command Center
-// is always live and needs no row. Used only when the session is is_demo AND
-// has no contact_id (see app/dash/[sessionId]/page.tsx).
+// from client_capabilities, which is keyed on a CRM contact. The live demo
+// session HAS a contact_id: it points at our own company's CRM row, whose
+// capability rows describe us, not the demo business. The dashboard never reads
+// that contact for the demo (see app/dash/[sessionId]/page.tsx); the demo's four
+// capability-backed agents are declared here instead. Command Center is always
+// live and needs no row.
 export const DEMO_CREW_CAPABILITIES: ReadonlyArray<{ key: string; label: string; status: string }> = [
   { key: "first_responder", label: FLOW_AGENT_NAMES.first_responder, status: "live" },
   { key: "cultivator", label: FLOW_AGENT_NAMES.cultivator, status: "live" },

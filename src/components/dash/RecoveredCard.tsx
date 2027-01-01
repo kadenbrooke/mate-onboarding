@@ -32,12 +32,14 @@ function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points: localPoints }: {
+export function RecoveredCard({ totalCents, roiMultiple, deltaCents, deltaLabel, points: localPoints }: {
   totalCents: number;
   /** null when the monthly retainer is unknown: the "Nx what you pay" line is
    *  simply omitted rather than rendered against a guessed retainer. */
   roiMultiple: number | null;
   deltaCents: number;
+  /** What the chip counts, when it isn't week over week. Only the public demo passes one. */
+  deltaLabel?: string;
   points: DailyPoint[];
 }) {
   // Each point is one of the viewer's local days; the server's days are UTC. The
@@ -97,8 +99,8 @@ export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points: loc
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
           {/* A "$0 up" chip reads as a glitch next to a big total; a flat week
-              simply shows no delta. */}
-          {deltaCents !== 0 && (
+              simply shows no delta. A labelled one counts the viewer's own days. */}
+          {deltaCents !== 0 && (!deltaLabel || hydrated) && (
             <span data-testid="recovered-delta" style={{
               display: 'inline-flex', alignItems: 'center', gap: 2,
               fontSize: 11, fontWeight: 600, fontFamily: FONT_BODY,
@@ -106,7 +108,7 @@ export function RecoveredCard({ totalCents, roiMultiple, deltaCents, points: loc
               background: CARD_CHIP, borderRadius: 99, padding: '3px 8px',
             }}>
               <DeltaArrow size={11} weight="bold" aria-hidden />
-              {moneyShort(Math.abs(deltaCents))}
+              {moneyShort(Math.abs(deltaCents))}{deltaLabel && ` ${deltaLabel}`}
             </span>
           )}
           <CardModeStar dark={dark} onToggle={toggle} />

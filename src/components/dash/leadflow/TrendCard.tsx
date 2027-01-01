@@ -3,7 +3,7 @@ import { useState, useEffect, useId } from 'react';
 import { Card } from '../Card';
 import { CalendarBlank } from '@phosphor-icons/react';
 import {
-  weekBars, monthBuckets, yearBuckets, customBuckets,
+  weekBars, monthBuckets, yearBuckets, customBuckets, trailingBuckets,
   outcomesInPeriod, outcomesInRange, PIPELINE_STATUSES,
   type Range as PeriodRange,
 } from '@/lib/metrics/leads';
@@ -23,6 +23,9 @@ import type { Lead, LeadStatus } from '@/lib/metrics/leads';
 
 type Chip = PeriodRange | 'CUSTOM';
 type ChartMode = 'bars' | 'line';
+/** What each chip covers on the public demo: the days up to today, so no chip drops to
+ *  zero on a Sunday, a 1st or New Year's Day. */
+const TRAILING = { WEEK: [7, 'last 7 days'], MONTH: [30, 'last 30 days'], YEAR: [365, 'last 12 months'] } as const;
 
 const CHIPS: Chip[] = ['WEEK', 'MONTH', 'YEAR', 'CUSTOM'];
 const BAR_AREA_H = 56; // px height of the bar plotting area
@@ -201,7 +204,11 @@ function ScrubLine({ series, labels }: { series: number[]; labels: string[] }) {
   );
 }
 
-export function TrendCard({ leads }: { leads: Lead[] }) {
+export function TrendCard({ leads, trailing = false }: {
+  leads: Lead[];
+  /** Count back from today instead of from the start of the week, month or year (the public demo). */
+  trailing?: boolean;
+}) {
   const [chip, setChip] = useState<Chip>('WEEK');
   const [mounted, setMounted] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only mount flag, avoids a hydration mismatch
@@ -237,6 +244,16 @@ export function TrendCard({ leads }: { leads: Lead[] }) {
     mode = spanDays > 0 && spanDays <= 31 ? 'bars' : 'line';
     caption = `${fmtDay(customStart)} to ${fmtDay(customEnd)}`;
     outcomes = outcomesInRange(leads, customStart, customEnd);
+  } else if (trailing) {
+    const [days, label] = TRAILING[chip];
+    // With a time, a date string is read as local. Without one it is read as UTC.
+    const day = (ago: number) => `${toDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago))}T00:00:00`;
+    const built = trailingBuckets(leads, days, now);
+    series = built.counts;
+    labels = built.labels;
+    mode = chip === 'WEEK' ? 'bars' : 'line';
+    caption = label;
+    outcomes = outcomesInRange(leads, day(days - 1), day(0));
   } else if (chip === 'WEEK') {
     const bars = weekBars(leads, now);
     series = bars.map(b => b.count);
