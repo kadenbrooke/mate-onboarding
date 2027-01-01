@@ -93,6 +93,18 @@ export function createFakeDb(tables: Record<string, Row[]> = {}): FakeDb {
 export const TENANT_A = '61400e73-0570-4167-88d9-d3a69650b15b'; // mapped in intakeTenants
 export const TENANT_B = 'bbbbbbbb-0000-4000-8000-000000000002'; // real, not in intakeTenants
 export const DEMO = 'b7573135-d4ec-43bb-bf33-a1d365739784';
+/** The public demo's row as it is live: flagged is_demo AND linked to a contact, which
+ *  is our own company in the CRM. Two of that company's capabilities are on file. */
+const DEMO_CONTACT = 'dddddddd-0000-4000-8000-000000000004';
+export const DEMO_SESSION_ROW = {
+  id: DEMO, is_demo: true, is_practice: false, contact_id: DEMO_CONTACT, mate_name: 'Mate', brand: {},
+  collected: { google_connected: true, company: { name: 'Bramblecrest Pest Control' } },
+  agent_enabled: true, operator_phone: '+18015550100', created_at: '2026-07-01T12:00:00+00:00',
+};
+export const DEMO_CONTACT_CAPABILITIES = [
+  { contact_id: DEMO_CONTACT, capability_key: 'first_responder_sms', label: 'First Responder', status: 'under_construction' },
+  { contact_id: DEMO_CONTACT, capability_key: 'gbp_reviews', label: 'Google reviews', status: 'under_construction' },
+];
 export const PRACTICE = 'cccccccc-0000-4000-8000-000000000003';
 
 export const USERS = {
@@ -107,9 +119,10 @@ export function seedTenants(): Record<string, Row[]> {
     onboarding_sessions: [
       { id: TENANT_A, is_demo: false },
       { id: TENANT_B, is_demo: false },
-      { id: DEMO, is_demo: true },
+      DEMO_SESSION_ROW,
       { id: PRACTICE, is_demo: false, is_practice: true },
     ],
+    client_capabilities: [...DEMO_CONTACT_CAPABILITIES],
     client_leads: [
       { id: 'lead-a', session_id: TENANT_A, phone: '+18015550001' },
       { id: 'lead-b', session_id: TENANT_B, phone: '+18015550002' },

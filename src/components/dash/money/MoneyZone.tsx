@@ -21,9 +21,11 @@ import { brandVar, FREE_GREEN, LOST_BROWN, CARD_MUTED, NUM_DISPLAY, FONT_BODY } 
 // Read-only by construction: the pull only ever GETs from QBO. This card never
 // writes anything back.
 
-export function MoneyZone({ money, showLabel = true }: {
+export function MoneyZone({ money, showLabel = true, namePeriod = false }: {
   money: MoneyTotals | null;
   showLabel?: boolean;
+  /** Head the card with the month it covers: the demo shows last month in full until the 5th. */
+  namePeriod?: boolean;
 }) {
   const label = showLabel ? 'REVENUE' : undefined;
 
@@ -51,7 +53,7 @@ export function MoneyZone({ money, showLabel = true }: {
           {moneyShort(money.revenue_cents)}
         </div>
         <div style={{ fontSize: 10, letterSpacing: 1.2, color: CARD_MUTED, fontFamily: FONT_BODY, fontWeight: 600 }}>
-          REVENUE &middot; THIS MONTH
+          REVENUE &middot; {namePeriod ? moneyPeriodLabel(money).toUpperCase() : 'THIS MONTH'}
         </div>
       </div>
 

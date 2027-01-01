@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { monthGrid } from '@/lib/metrics/calendar';
+import { monthGrid, rollingGrid } from '@/lib/metrics/calendar';
 import { moneyShort } from '@/lib/metrics/format';
 import {
   brandVar, CARD_BG, CARD_FG, CARD_INSET, CARD_HAIRLINE, CARD_MUTED, CARD_FAINT,
@@ -68,12 +68,14 @@ function ApptPopover({ appt, align = 'center' }: { appt: Appointment; align?: Po
   );
 }
 
-export function BookedCalendar({ appointments, showLabel = true, wide = false }: {
+export function BookedCalendar({ appointments, showLabel = true, wide = false, rolling = false }: {
   appointments: Appointment[];
   /** Desktop suppresses the card label: the surrounding SectionCard carries it. */
   showLabel?: boolean;
   /** Full-width slot: fixed-height day rows instead of square cells. */
   wide?: boolean;
+  /** The weeks around today instead of the calendar month (the public demo). */
+  rolling?: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
   // Sticky popover key ("day-index"): set on tap/click, cleared on tap-away
@@ -103,7 +105,7 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false }:
 
   if (!mounted) return <div style={{ height: wide ? 640 : 320 }} />;
 
-  const grid = monthGrid(appointments);
+  const grid = rolling ? rollingGrid(appointments) : monthGrid(appointments);
   const isEmpty = grid.totalCount === 0;
   const activeKey = stickyKey ?? hoverKey;
 
@@ -151,7 +153,8 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false }:
             const isToday = cell.isToday;
             const now = new Date();
             const cellDate = new Date(now.getFullYear(), now.getMonth(), cell.day);
-            const isFuture = cellDate > now && !isToday;
+            const isFuture = cell.rolling?.isFuture ?? (cellDate > now && !isToday);
+            const dayKey = cell.rolling?.key ?? cell.day;
             const appts = cell.appointments;
             // Column position drives popover alignment (edge columns clamp
             // inward so the popover never clips outside the viewport).
@@ -160,13 +163,13 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false }:
 
             return (
               <div
-                key={`day-${cell.day}`}
-                data-testid={`day-cell-${cell.day}`}
+                key={`day-${dayKey}`}
+                data-testid={`day-cell-${dayKey}`}
                 // The 10px dots are sub-44px targets; on days with bookings the
                 // whole ~44px cell toggles the first appointment's popover, so
                 // the effective mobile touch target is the full cell. Dots
                 // stopPropagation, so precise taps still pick a specific one.
-                onClick={appts.length > 0 ? () => setStickyKey(k => (k === `${cell.day}-0` ? null : `${cell.day}-0`)) : undefined}
+                onClick={appts.length > 0 ? () => setStickyKey(k => (k === `${dayKey}-0` ? null : `${dayKey}-0`)) : undefined}
                 style={{
                   cursor: appts.length > 0 ? 'pointer' : undefined,
                   background: CARD_INSET,
@@ -187,12 +190,12 @@ export function BookedCalendar({ appointments, showLabel = true, wide = false }:
                   fontWeight: isToday ? 700 : 400,
                   lineHeight: 1,
                 }}>
-                  {cell.day}
+                  {cell.rolling?.label ?? cell.day}
                 </span>
                 {appts.length > 0 && (
                   <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap', marginTop: 2 }}>
                     {appts.slice(0, 3).map((a, i) => {
-                      const key = `${cell.day}-${i}`;
+                      const key = `${dayKey}-${i}`;
                       const open = activeKey === key;
                       return (
                         <span key={key} style={{ position: 'relative', display: 'inline-flex' }}>

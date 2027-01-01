@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createFakeDb, seedTenants, USERS, TENANT_A, type FakeDb } from '@/test/fakeSupabase';
+import { createFakeDb, seedTenants, USERS, TENANT_A, DEMO, type FakeDb } from '@/test/fakeSupabase';
 
 const h = vi.hoisted(() => ({
   db: null as unknown as FakeDb,
@@ -21,8 +21,11 @@ const ctx = (chatId: string) => ({ params: Promise.resolve({ chatId }) });
 beforeEach(() => {
   h.db = createFakeDb({
     ...seedTenants(),
-    assistant_chats: [{ id: 'chat-a', session_id: TENANT_A }],
-    assistant_messages: [{ id: 'm1', chat_id: 'chat-a', role: 'user', content: 'secret', created_at: 'now' }],
+    assistant_chats: [{ id: 'chat-a', session_id: TENANT_A }, { id: 'chat-demo', session_id: DEMO }],
+    assistant_messages: [
+      { id: 'm1', chat_id: 'chat-a', role: 'user', content: 'secret', created_at: 'now' },
+      { id: 'm2', chat_id: 'chat-demo', role: 'user', content: 'an earlier visit', created_at: 'now' },
+    ],
   });
   h.user = USERS.memberA;
 });
@@ -58,4 +61,18 @@ describe('DELETE /api/assistant/chats/[chatId]', () => {
     expect((await DELETE({} as never, ctx('chat-a'))).status).toBe(200);
     expect(h.db.writes).toEqual([expect.objectContaining({ table: 'assistant_chats', op: 'delete' })]);
   });
+});
+
+// Anyone can open the demo and nobody signs in, so a chat id proves nothing here.
+describe('a chat from another visit to the public demo', () => {
+  it.each([['a visitor', null], ['a signed-in client', USERS.memberA], ['an internal user', USERS.internal]] as const)(
+    'is neither read nor deleted by %s', async (_who, user) => {
+      h.user = user;
+      const read = await GET({} as never, ctx('chat-demo'));
+      expect(read.status).toBe(404);
+      expect(await read.text()).not.toContain('an earlier visit');
+      expect(h.db.reads.some(r => r.table === 'assistant_messages')).toBe(false);
+      expect((await DELETE({} as never, ctx('chat-demo'))).status).toBe(404);
+      expect(h.db.writes).toEqual([]);
+    });
 });

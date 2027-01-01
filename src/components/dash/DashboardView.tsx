@@ -8,7 +8,7 @@ import { recoveredDailySeries, recoveredWowDeltaCents } from '@/lib/metrics/reco
 import { SectionCard } from './Card';
 import { HeroStrip } from './HeroStrip';
 import { MonthOverviewBanner } from './MonthOverviewBanner';
-import { monthOverview } from '@/lib/metrics/monthOverview';
+import { countTrailing, monthOverview } from '@/lib/metrics/monthOverview';
 import { MobileNav, type MobileView } from './MobileNav';
 import { useDashEditing } from '@/lib/dashEditing';
 import { TrendCard } from './leadflow/TrendCard';
@@ -49,6 +49,9 @@ import {
 // Light-theme layout (2026-07 redesign): each zone is a large light-grey
 // SectionCard holding white stat sub-cards. Mobile stacks the white cards
 // directly on the warm canvas.
+
+/** What the public demo's month banner and Recovered chip cover: full on any date. */
+const DEMO_WINDOW_DAYS = 30;
 
 /** Mobile row link styled as a white card: full-width 48px touch target. */
 function LinkCard({ href, label }: { href: string; label: string }) {
@@ -129,9 +132,20 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
     minutesPerAction: 5,
   });
   const series = heroSeries(leads, data.events, { minutesPerAction: 5 });
-  // Daily cumulative series + WoW dollar delta for the Mercury-style dark card
-  const recovered = { points: recoveredDailySeries(leads), deltaCents: recoveredWowDeltaCents(leads) };
-  const overview = monthOverview(leads, data.events);
+  const overview = monthOverview(leads, data.events, undefined, isDemo ? DEMO_WINDOW_DAYS : undefined);
+  // The demo's banner says "Last 30 days", so its reviews are counted over them too.
+  // The demo loads its whole last 30 days of activity for the Agent activity card; the strip keeps to 50.
+  const tickerEvents = isDemo ? data.events.slice(0, 50) : data.events;
+  const reviewsCollected = isDemo ? countTrailing(data.reviews, DEMO_WINDOW_DAYS) : glance.reviewsCollected;
+  // Daily cumulative series + WoW dollar delta for the Mercury-style dark card.
+  // Demo only: its newest leads are still open or booked by design, so a week is
+  // always behind the one before it. It shows what the drawn 30 days brought in.
+  const recovered = {
+    points: recoveredDailySeries(leads),
+    ...(isDemo
+      ? { deltaCents: overview.revenueEarned.value, deltaLabel: `in ${DEMO_WINDOW_DAYS} days` }
+      : { deltaCents: recoveredWowDeltaCents(leads) }),
+  };
   // monthRevenue() is no longer called here: the Month Overview banner dropped
   // its revenue headline (the Recovered card below owns that number). The
   // helper and its tests stay put for whenever business revenue gets its own
@@ -142,7 +156,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   const followUpName = isDemo ? FLOW_AGENT_NAMES.reactivator : 'Follow-up engine';
 
   // Calendar zone
-  const calendarZone = <BookedCalendar appointments={data.appointments} />;
+  const calendarZone = <BookedCalendar appointments={data.appointments} rolling={isDemo} />;
 
   // Follow-up zone
   const followUpZone = <FollowUpZone reactivation={data.reactivation} wins={data.wins} name={followUpName} />;
@@ -154,7 +168,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   const adPerformanceZone = <AdPerformanceZone ads={data.ads} />;
 
   // Money zone (QuickBooks revenue, collections, receivables)
-  const moneyZone = <MoneyZone money={data.money} />;
+  const moneyZone = <MoneyZone money={data.money} namePeriod={isDemo} />;
 
   // Setup completion checklist: counts connected gated zones. Replaces the
   // former placeholder stub.
@@ -183,7 +197,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // on the HOT RIGHT NOW card since the 2026-07 merge).
   const leadFlowZone = (
     <div style={{ display: 'grid', gap: 10 }}>
-      <TrendCard leads={leads} />
+      <TrendCard leads={leads} trailing={isDemo} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <HotLeads leads={leads} sessionId={session.id} optedOutPhones={optedOutPhones} optedOutReadAvailable={optedOutReadAvailable} />
         <SourceDonut leads={leads} />
@@ -200,7 +214,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
   // remain the IconRail scroll anchors.
   const movableCards: MovableCard[] = [
     { id: 'zone-calendar', x: 0, y: 0, w: 12, node: (
-      <SectionCard title="Calendar" locked={lockFor('zone-calendar')}><BookedCalendar appointments={data.appointments} showLabel={false} wide /></SectionCard>
+      <SectionCard title="Calendar" locked={lockFor('zone-calendar')}><BookedCalendar appointments={data.appointments} showLabel={false} wide rolling={isDemo} /></SectionCard>
     ) },
     { id: 'zone-leadflow', x: 0, y: 1, w: 6, node: (
       <SectionCard title="Lead flow">{leadFlowZone}</SectionCard>
@@ -244,7 +258,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
       </SectionCard>
     ) },
     { id: 'zone-money', x: 0, y: 4, w: 6, node: (
-      <SectionCard title="Revenue" locked={lockFor('zone-money')}><MoneyZone money={data.money} showLabel={false} /></SectionCard>
+      <SectionCard title="Revenue" locked={lockFor('zone-money')}><MoneyZone money={data.money} showLabel={false} namePeriod={isDemo} /></SectionCard>
     ) },
     // Setup checklist: always visible (never gated -- it is the thing that tells
     // the client what to unlock). Full-width row at the bottom of the grid. Its
@@ -270,7 +284,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
     // card (TrendCard) instead -- see JourneyRiver.tsx, still in the tree
     // in case it comes back.
     leads: [
-      { id: 'm-trend', node: <TrendCard leads={leads} /> },
+      { id: 'm-trend', node: <TrendCard leads={leads} trailing={isDemo} /> },
       { id: 'm-leadslink', node: <LinkCard href={`/dash/${session.id}/pipeline`} label="Open full pipeline table" /> },
       { id: 'm-source', node: <SourceDonut leads={leads} /> },
       { id: 'm-referrals', node: <ReferralAttribution leads={leads} /> },
@@ -316,7 +330,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
           overview={overview}
           sessionId={session.id}
           activeAgents={glance.activeAgents}
-          reviewsCollected={glance.reviewsCollected}
+          reviewsCollected={reviewsCollected}
           hoursSaved={hero.hoursSaved}
           hideNeedsAttention={isDemo}
           productName={isDemo ? FLOW_PRODUCT_NAME : undefined}
@@ -329,7 +343,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
           agentLiveAt={session.created_at}
           agentName={session.agent_name}
         />
-        <Ticker events={data.events} sessionId={session.id} leads={leads} />
+        <Ticker events={tickerEvents} sessionId={session.id} leads={leads} />
         <MovableDashGrid
           sessionId={session.id}
           cards={movableCards}
@@ -359,7 +373,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
                   overview={overview}
                   sessionId={session.id}
                   activeAgents={glance.activeAgents}
-                  reviewsCollected={glance.reviewsCollected}
+                  reviewsCollected={reviewsCollected}
                   hoursSaved={hero.hoursSaved}
                   hideNeedsAttention={isDemo}
                   productName={isDemo ? FLOW_PRODUCT_NAME : undefined}
@@ -374,7 +388,7 @@ export function DashboardView({ session, leads, optedOutPhones = [], optedOutRea
                   agentLiveAt={session.created_at}
                   agentName={session.agent_name}
                 />
-                <Ticker events={data.events} sessionId={session.id} leads={leads} />
+                <Ticker events={tickerEvents} sessionId={session.id} leads={leads} />
               </>
             )}
             <SortableStack

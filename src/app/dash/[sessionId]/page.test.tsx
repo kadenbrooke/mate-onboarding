@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readTenancy } from '@/lib/supabase/tenancy';
+import { DEMO_CREW_CAPABILITIES } from '@/lib/portal/demo';
+import { DEMO_CONTACT_CAPABILITIES, DEMO_SESSION_ROW } from '@/test/fakeSupabase';
 
 const { accessMock, serviceMock, controlServiceMock, dashboardProps } = vi.hoisted(() => ({
   accessMock: vi.fn(),
@@ -132,6 +134,38 @@ describe('dash page opened from the sales demo (?flow=1)', () => {
     } finally {
       Object.assign(session, { is_demo: false });
     }
+  });
+});
+
+describe('the public demo, whose session row is linked to our own company in the CRM', () => {
+  const load = async (sessionId: string, row: Record<string, unknown>) => {
+    const read: string[] = [];
+    serviceMock.mockReturnValueOnce({ from: (table: string) => {
+      read.push(table);
+      return query(table === 'onboarding_sessions' ? row : table === 'client_capabilities' ? DEMO_CONTACT_CAPABILITIES : []);
+    } });
+    accessMock.mockResolvedValue('demo');
+    controlServiceMock.mockClear();
+    const { props } = await DashPage({ params: Promise.resolve({ sessionId }) }) as unknown as {
+      props: { data: { capabilities: { key: string; label: string; status: string }[] }; session: Record<string, unknown> };
+    };
+    return { props, read };
+  };
+
+  it.each(['demo', DEMO_SESSION_ROW.id])('has all five agents live at /dash/%s and never reads that contact', async id => {
+    const { activeAgentCount } = await vi.importActual<typeof import('@/lib/metrics/crew')>('@/lib/metrics/crew');
+    const { props, read } = await load(id, DEMO_SESSION_ROW);
+    expect(props.data.capabilities).toEqual(DEMO_CREW_CAPABILITIES);
+    expect(activeAgentCount(props.data.capabilities)).toBe(5);
+    expect(props.session.monthlyRetainerCents).toBeNull();
+    expect(read).not.toContain('client_capabilities');
+    expect(controlServiceMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves a client\'s own capability rows and retainer in charge', async () => {
+    const { props } = await load('fake-session', { ...DEMO_SESSION_ROW, id: 'fake-session', is_demo: false });
+    expect(props.data.capabilities).toEqual(DEMO_CONTACT_CAPABILITIES.map(c => ({ key: c.capability_key, label: c.label, status: c.status })));
+    expect(props.session.monthlyRetainerCents).toBe(250000);
   });
 });
 

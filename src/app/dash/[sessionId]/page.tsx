@@ -6,7 +6,7 @@ import type { DashCapability } from '@/components/dash/types';
 import { DashboardView } from '@/components/dash/DashboardView';
 import type { DashData } from '@/components/dash/types';
 import { requireDashAccess } from '@/lib/portal/dash-gate';
-import { DEMO_CREW_CAPABILITIES, resolveSessionId } from '@/lib/portal/demo';
+import { DEMO_CREW_CAPABILITIES, isDemoSessionId, resolveSessionId } from '@/lib/portal/demo';
 import { adTotals, type AdMetricRow } from '@/lib/metrics/ads';
 import { fetchMoneyTotals, type MoneyQuery } from '@/lib/metrics/money';
 import { zoneLocks } from '@/lib/dash/locks';
@@ -34,6 +34,11 @@ export default async function DashPage({ params, searchParams }: {
     .eq('id', sessionId)
     .single();
   if (!session) notFound();
+
+  const isDemo = session.is_demo === true;
+  // The public demo's contact is our own company's CRM row, so nothing on this
+  // page reads it: not its capabilities, not its retainer.
+  const contactId = isDemo && isDemoSessionId(sessionId) ? null : session.contact_id as string | null;
 
   // Leads + all Plan-2 zone data in parallel
   const [
@@ -68,7 +73,9 @@ export default async function DashPage({ params, searchParams }: {
       .select('id, agent, kind, message, created_at, source_key, lead_key')
       .eq('session_id', sessionId)
       .order('created_at', { ascending: false })
-      .limit(50),
+      // The demo's Agent activity card stands next to "240 texted", so it gets every
+      // event of its 30 days (about 520), not the newest 50.
+      .limit(isDemo ? 700 : 50),
     supabase
       .from('client_appointments')
       .select('id, customer_name, service, price_cents, starts_at')
@@ -99,11 +106,11 @@ export default async function DashPage({ params, searchParams }: {
     // client_capabilities is anchored on contact_id (migration 016), not session_id.
     // The session row carries contact_id set at onboarding completion.
     // Map DB rows (capability_key, label, status) into Capability { key, label, status }.
-    session.contact_id
+    contactId
       ? supabase
           .from('client_capabilities')
           .select('capability_key, label, status')
-          .eq('contact_id', session.contact_id as string)
+          .eq('contact_id', contactId)
       : Promise.resolve({ data: [], error: null }),
     supabase
       .from('client_incidents')
@@ -150,11 +157,11 @@ export default async function DashPage({ params, searchParams }: {
     // column in this schema, so it is converted below. contacts is our CRM, so
     // it is read from the control project even when this deployment's data
     // project is a client's own (lib/supabase/tenancy).
-    session.contact_id
+    contactId
       ? createControlServiceClient()
           .from('contacts')
           .select('monthly_retainer')
-          .eq('id', session.contact_id as string)
+          .eq('id', contactId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);
@@ -209,11 +216,9 @@ export default async function DashPage({ params, searchParams }: {
 
   // Map client_capabilities rows: capability_key -> key
   const rawCaps = capabilitiesResult.data ?? [];
-  const isDemo = session.is_demo === true;
-  // The public demo has no CRM contact, so no capability rows: its crew is the
-  // fixed demo roster (lib/portal/demo.ts). A demo that somehow has a contact
-  // keeps reading that contact's rows like any client.
-  const capabilities: DashCapability[] = isDemo && !session.contact_id
+  // The public demo's crew is the fixed demo roster (lib/portal/demo.ts), whatever
+  // contact its session row carries.
+  const capabilities: DashCapability[] = isDemo && !contactId
     ? DEMO_CREW_CAPABILITIES.map(c => ({ ...c }))
     : rawCaps.map((row) => ({
         key: String(row.capability_key),
